@@ -1,0 +1,758 @@
+package wheelchair.facility;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockLeavesBase;
+import net.minecraft.block.BlockSapling;
+import net.minecraft.block.IGrowable;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityAgeable;
+import net.minecraft.entity.EntityList;
+import net.minecraft.entity.EntityLiving;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.passive.EntityCow;
+import net.minecraft.entity.passive.EntitySheep;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.DamageSource;
+import net.minecraftforge.common.IPlantable;
+import net.minecraftforge.common.IShearable;
+import wheelchair.value.FacilityLine;
+import wheelchair.value.FacilityHub;
+
+/**
+ * 沙箱采样器（facility-design-v3 §3，用户 2026-12-04 拍板为混合方案）：
+ *
+ *  - 沙箱只在 add / probe 时跑一次：从底物物品推导方块、推熟求成熟 meta、
+ *    长树数出树干与树叶、或让宿主 updateTick 生成果实方块并解析产物。
+ *  - 运行期结算不重建世界、不 spawn 掉落实体：
+ *      A 作物/花 → 方块自身 getDrops 真掷（每株一次随机）
+ *      A 树     → 树干方块固定产出 + 树叶按 BlockLeaves.func_150123_b 分母真掷树苗
+ *      B 果实   → 宿主 updateTick 真掷一次，生成预期果实方块即产 1 个果实物品
+ *  - 概率一律每周期真掷，不摊期望值（§1 红线）。
+ */
+public final class FacilitySampler {
+
+    private static final Random RAND = new Random();
+    /** 沙箱中心坐标：作物/果实 3×9×3，树 7×24×7，都落在 chunk(0,0) */
+    private static final int CX = 3;
+    private static final int CZ = 3;
+    private static final int BASE = SandboxWorld.BASE_Y;
+
+    private static SandboxWorld sandbox;
+
+    /** BlockLeaves.func_150123_b(int) — 树叶掉落分母（橡树 20，丛林 40）。SRG 名开发/生产一致 */
+    private static final Method LEAF_DENOM = lookupLeafDenom();
+
+    /** EntityLivingBase.recentlyHit — 玩家击杀计数，>0 才掷稀有掉落（字节码 onDeath 167 行）。protected，反射写入 */
+    private static final Field RECENTLY_HIT = lookupRecentlyHit();
+
+    private static Field lookupRecentlyHit() {
+        try {
+            Field f = EntityLivingBase.class.getDeclaredField("recentlyHit");
+            f.setAccessible(true);
+            return f;
+        } catch (Throwable t) {
+            cpw.mods.fml.common.FMLLog.warning("[wheelchair] recentlyHit field unavailable (rare drops lost): %s",
+                    String.valueOf(t));
+            return null;
+        }
+    }
+
+    private FacilitySampler() {}
+
+    private static Method lookupLeafDenom() {
+        try {
+            Method m = net.minecraft.block.BlockLeaves.class.getDeclaredMethod("func_150123_b", int.class);
+            m.setAccessible(true);
+            return m;
+        } catch (Throwable t) {
+            cpw.mods.fml.common.FMLLog.warning("[wheelchair] leaf drop chance unavailable: %s",
+                    String.valueOf(t));
+            return null;
+        }
+    }
+
+    public static SandboxWorld world() {
+        if (sandbox == null) {
+            long t0 = System.currentTimeMillis();
+            sandbox = new SandboxWorld();
+            cpw.mods.fml.common.FMLLog.info("[wheelchair] sandbox world created in %sms",
+                    Long.valueOf(System.currentTimeMillis() - t0));
+        }
+        return sandbox;
+    }
+
+    // ---------------------------------------------------------------- resolve
+
+    /**
+     * 求解一行产线。成功返回 null 并填 out；失败返回显式原因（不做兜底）。
+     *
+     * @param type crop / tree / flower / fruit
+     */
+    public static String resolve(ItemStack subject, String type, FacilityLine.Template out) {
+        if (subject == null || subject.getItem() == null) return "底物物品为空";
+        Block b = blockFor(subject);
+        if (b == null) return "不支持：无法从该物品推导方块";
+
+        out.blockId = Block.getIdFromBlock(b);
+        out.itemId = Item.getIdFromItem(subject.getItem());
+        out.itemMeta = subject.getItemDamage();
+        if ("tree".equals(type)) return resolveTree(b, subject, out);
+        if ("flower".equals(type)) return resolveFlower(b, out);
+        if ("fruit".equals(type)) return resolveGraft(b, subject, out);
+        return resolveCrop(b, out);
+    }
+
+    /** 剪毛用的虚拟剪刀（onSheared 只读参数不消耗，作弊向语义） */
+    private static final ItemStack SHEARS = new ItemStack(Items.shears);
+
+    /**
+     * D 形态（牧场/刷怪塔）求解：注册名解析 + 沙箱试杀一次求产物预览。
+     * 运行期每轮真杀真掷（§1 红线），预览仅供 describe/list 展示。
+     *
+     * @param variant 捕捉时固化的羊色等状态；-1 = 不设（命令 add）
+     */
+    public static String resolveMob(String name, FacilityLine.Template out, int variant) {
+        if (name == null || name.length() == 0) return "注册名为空";
+        String exact = resolveMobName(name);
+        if (exact == null) return "不支持：EntityList 无该注册名: " + name;
+        out.mob = true;
+        out.mobName = exact;
+        out.mobVariant = variant;
+        try {
+            Entity e = EntityList.createEntityByName(exact, world());
+            if (e == null) return "不支持：无法创建实体: " + exact;
+            if (!(e instanceof EntityLivingBase)) return "不支持：非生物实体: " + exact;
+            out.shearable = e instanceof IShearable;
+            out.infMilk = e instanceof EntityCow; // R3（StorageData 注释挂钩）：含蘑菇牛等子类
+            List<ItemStack> probe = new ArrayList<ItemStack>();
+            killOne(exact, out, probe);
+            if (probe.isEmpty()) return "不支持：沙箱击杀无掉落（装饰生物/无敌/doMobLoot 关）";
+            LinkedHashMap<String, int[]> seen = new LinkedHashMap<String, int[]>();
+            for (int i = 0; i < probe.size(); i++) {
+                ItemStack s = probe.get(i);
+                if (s == null || s.getItem() == null) continue;
+                String uid = wheelchair.value.StorageData.uidOf(s);
+                int[] en = seen.get(uid);
+                if (en == null) {
+                    en = new int[]{Item.getIdFromItem(s.getItem()), s.getItemDamage(), 0};
+                    seen.put(uid, en);
+                }
+                en[2] += s.stackSize;
+            }
+            out.mobProdIds = new int[seen.size()];
+            out.mobProdMetas = new int[seen.size()];
+            out.mobProdCounts = new int[seen.size()];
+            int i = 0;
+            for (int[] en : seen.values()) {
+                out.mobProdIds[i] = en[0];
+                out.mobProdMetas[i] = en[1];
+                out.mobProdCounts[i] = en[2];
+                i++;
+            }
+            return null;
+        } catch (Throwable t) {
+            return fail(t);
+        }
+    }
+
+    /** 命令输入的名字做大小写不敏感匹配（vanilla 注册名大小写混合如 Zombie） */
+    private static String resolveMobName(String name) {
+        if (EntityList.stringToClassMapping.containsKey(name)) return name;
+        String low = name.toLowerCase();
+        for (Object o : EntityList.stringToClassMapping.keySet()) {
+            if (((String) o).toLowerCase().equals(low)) return (String) o;
+        }
+        return null;
+    }
+
+    /**
+     * 生物捕捉/登记入口（手杖右键生物与命令 add mob 共用）：
+     * 同注册名已有行 → 合并 S+1（羊色等 variant 取首次）；无 → resolveMob 建新行；
+     * 牛系行首次落地触发 R3 牛奶 INF。
+     *
+     * @return 错误原因 or null（成功时 rowOut[0] = 行；S 的增减读行即知）
+     */
+    public static String addMobLine(net.minecraft.world.World real, String name, int variant,
+                                    net.minecraft.nbt.NBTTagCompound snapshot,
+                                    FacilityLine[] rowOut) {
+        wheelchair.value.FacilityHub hub = wheelchair.value.FacilityHub.get();
+        if (hub == null) return "facility hub not ready";
+        for (int i = 0; i < hub.lines.size(); i++) {
+            wheelchair.value.FacilityLine l = hub.lines.get(i);
+            if ("mob".equals(l.type) && name.equals(l.subject)) {
+                if (l.error != null) return "该行已失败: " + l.error;
+                if (snapshot != null) {
+                    // 保险丝（mobSnapshotCap）：超限响亮拒捕，不静默降级；MAX_VALUE = 无上限
+                    if (l.captives.size() >= wheelchair.WheelchairMod.mobSnapshotCap) {
+                        return "快照仓库已满（" + wheelchair.WheelchairMod.mobSnapshotCap + "），该个体未被捕捉";
+                    }
+                    // 捕捉路径：快照入列，S 与 captives 同步（捕捉行不变式）
+                    l.captives.add(snapshot);
+                    l.S++;
+                    hub.markDirty();
+                    rowOut[0] = l;
+                    return null;
+                }
+                // 命令路径（虚拟圈养）：仅限无快照产线行——并入快照行会破 S==caps 不变式，响亮拒绝
+                if (!l.captives.isEmpty()) {
+                    return "该行为快照仓库行（可取 " + l.captives.size() + " 只），命令产线请用别的注册名或先释放";
+                }
+                l.S++;
+                hub.markDirty();
+                rowOut[0] = l;
+                return null;
+            }
+        }
+        wheelchair.value.FacilityLine l = new wheelchair.value.FacilityLine();
+        l.type = "mob";
+        l.subject = name;
+        l.form = wheelchair.value.FacilityLine.FORM_MOB;
+        l.cap = Integer.MAX_VALUE; // mob 行无上限（D3 拍板）；作物行仍用 facilityCap
+        l.period = Math.max(1, wheelchair.WheelchairMod.facilityPeriodTicks);
+        String err = resolveMob(name, l.tpl, variant);
+        if (err != null) return err;
+        if (snapshot != null) {
+            if (wheelchair.WheelchairMod.mobSnapshotCap < 1) {
+                return "快照仓库已关闭（mobSnapshotCap=" + wheelchair.WheelchairMod.mobSnapshotCap + "），该个体未被捕捉";
+            }
+            l.captives.add(snapshot);
+            l.S = 1;
+        }
+        hub.lines.add(l);
+        hub.markDirty();
+        rowOut[0] = l;
+        if (l.tpl.infMilk) applyMilkInf(real);
+        return null;
+    }
+
+    /** 捕捉真实世界的实体：注册名取自实体自身（精确 key，无大小写问题） */
+    /** 落盘瞬态键黑名单：位置/速度/朝向回放时必覆写，其余为无状态意义的计时器——去除不损 D1 全量保真语义 */
+    private static final String[] SNAPSHOT_TRANSIENT_KEYS = {
+            "Pos", "Motion", "Rotation", "Fire", "Air", "FallDistance",
+            "OnGround", "HurtTime", "AttackTime", "DeathTime", "PortalCooldown"
+    };
+
+    public static String captureEntity(net.minecraft.world.World real, EntityLivingBase target,
+                                       FacilityLine[] rowOut) {
+        String name = EntityList.getEntityString(target);
+        if (name == null) return "不支持：该实体未注册（EntityList 无名）";
+        // D1 拍板：全量 NBT 快照（血量/装备/名字/羊色/GrowingAge 全保）。
+        // writeToNBT 不写 "id"（createEntityFromNBT 读它，javap 实证），手动补注册名；
+        // 瞬态键去除（SNAPSHOT_TRANSIENT_KEYS）：回放覆写/无意义，瘦身 15~20%。
+        net.minecraft.nbt.NBTTagCompound snap = new net.minecraft.nbt.NBTTagCompound();
+        target.writeToNBT(snap);
+        for (int i = 0; i < SNAPSHOT_TRANSIENT_KEYS.length; i++) snap.removeTag(SNAPSHOT_TRANSIENT_KEYS[i]);
+        snap.setString("id", name);
+        int variant = target instanceof net.minecraft.entity.passive.EntitySheep
+                ? ((net.minecraft.entity.passive.EntitySheep) target).getFleeceColor() : -1;
+        return addMobLine(real, name, variant, snap, rowOut);
+    }
+
+    /**
+     * 取出（mob-store-design §1，D1 拍板）：从尾部 pop n 个快照，逐只回放到真实世界。
+     * 快照一次性消费（UUID 不重复 spawn）；S 减 n，S==0 且 captives 空 → 删行（防空行白产）。
+     * 命令产线行（无快照）拒绝取出，响亮不静默。
+     */
+    public static String releaseMob(net.minecraft.world.World real, net.minecraft.entity.player.EntityPlayer p,
+                                    wheelchair.value.FacilityLine l, int n) {
+        if (l == null || !"mob".equals(l.type)) return "不是 mob 行";
+        if (l.captives.isEmpty()) {
+            return l.error != null ? ("不可取出: " + l.error)
+                    : "不可取出：该行为命令创建的产线（无个体快照），用手杖捕捉入库";
+        }
+        n = Math.max(1, Math.min(n, l.captives.size()));
+        java.util.Random rand = real.rand != null ? real.rand : new java.util.Random();
+        for (int i = 0; i < n; i++) {
+            net.minecraft.nbt.NBTTagCompound snap = (net.minecraft.nbt.NBTTagCompound) l.captives.remove(l.captives.size() - 1);
+            net.minecraft.entity.Entity e = EntityList.createEntityFromNBT(snap, real);
+            if (e == null) {
+                l.error = "快照回放失败: " + l.subject;
+                continue; // 记错不中断整批（快照已 pop，损失如实可见）
+            }
+            // 覆写落点：玩家附近 ±1.5；朝向随机
+            e.setLocationAndAngles(
+                    p.posX + (rand.nextDouble() - 0.5) * 3.0,
+                    p.posY,
+                    p.posZ + (rand.nextDouble() - 0.5) * 3.0,
+                    rand.nextFloat() * 360.0F, 0.0F);
+            real.spawnEntityInWorld(e);
+        }
+        l.S = Math.max(0, l.S - n);
+        wheelchair.value.FacilityHub hub = wheelchair.value.FacilityHub.get();
+        boolean gone = l.S == 0 && l.captives.isEmpty() && l.error == null;
+        if (gone && hub != null) hub.lines.remove(l); // 空行删行（S=0 留行会被 runRound max(1,S) 白产）
+        if (hub != null) hub.markDirty();
+        return null;
+    }
+
+    /** R3（StorageData.applyInfiniteRules 注释挂钩）：设施有牛 → 牛奶 INF */
+    private static void applyMilkInf(net.minecraft.world.World real) {
+        wheelchair.value.StorageData st = wheelchair.value.StorageData.get(real);
+        if (st == null) return;
+        String uid = st.uidOf(new ItemStack(Items.milk_bucket));
+        st.counts.put(uid, Long.valueOf(wheelchair.value.StorageData.INF));
+        st.markDirty();
+        cpw.mods.fml.common.FMLLog.info("[wheelchair] R3: facility has a cow -> milk INF (%s)", uid);
+    }
+
+    private static Block blockFor(ItemStack stack) {
+        Item item = stack.getItem();
+        Block b = Block.getBlockFromItem(item);
+        if (b != null && b != Blocks.air) return b;
+        if (item instanceof IPlantable) {
+            try {
+                Block p = ((IPlantable) item).getPlant(world(), CX, BASE, CZ);
+                if (p != null && p != Blocks.air) return p;
+            } catch (Throwable t) {
+                cpw.mods.fml.common.FMLLog.warning("[wheelchair] IPlantable#getPlant failed: %s",
+                        String.valueOf(t));
+            }
+        }
+        // 种子类物品：扫注册表，找出在某个 meta 掉出该物品的方块（运行时推导，不写掉落表）
+        for (Object o : Block.blockRegistry) {
+            if (!(o instanceof Block)) continue;
+            Block cand = (Block) o;
+            for (int m = 0; m <= 15; m++) {
+                try {
+                    if (cand.getItemDropped(m, RAND, 0) == item) return cand;
+                } catch (Throwable t) {
+                    break; // 该方块的 meta 越界即止
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String resolveCrop(Block b, FacilityLine.Template out) {
+        SandboxWorld w = world();
+        clearSandbox();
+        try {
+            int soil = chooseSoil(b, 0);
+            out.soilId = soil;
+            place(CX, BASE, CZ, b, 0);
+            out.blockMeta = growMeta(b);
+            return null;
+        } catch (Throwable t) {
+            return fail(t);
+        } finally {
+            clearSandbox();
+        }
+    }
+
+    private static String resolveFlower(Block b, FacilityLine.Template out) {
+        // 原版花系：非 IGrowable、无成熟 meta → 盆栽分株（§4.3，自定规则：每周期 2 朵自身）
+        SandboxWorld w = world();
+        clearSandbox();
+        try {
+            out.soilId = chooseSoil(b, 0);
+            place(CX, BASE, CZ, b, 0);
+            out.blockMeta = 0;
+            out.flowerLike = true;
+            return null;
+        } catch (Throwable t) {
+            return fail(t);
+        } finally {
+            clearSandbox();
+        }
+    }
+
+    private static String resolveTree(Block b, ItemStack subject, FacilityLine.Template out) {
+        if (!(b instanceof BlockSapling)) return "不支持：该物品不是树苗方块";
+        SandboxWorld w = world();
+        clearSandbox();
+        try {
+            out.sapling = true;
+            out.soilId = chooseSoil(b, 0);
+            int meta = subject.getItemDamage();
+            place(CX, BASE, CZ, b, meta);
+            ((BlockSapling) b).func_149878_d(w, CX, BASE, CZ, RAND);
+
+            Block leavesSample = null;
+            int leavesMeta = 0;
+            Map<Integer, int[]> logs = new LinkedHashMap<Integer, int[]>();
+            Map<Integer, int[]> leaves = new LinkedHashMap<Integer, int[]>();
+            for (int dx = -3; dx <= 3; dx++) {
+                for (int dz = -3; dz <= 3; dz++) {
+                    for (int dy = 0; dy < 24; dy++) {
+                        int x = CX + dx, y = BASE + dy, z = CZ + dz;
+                        Block blk = w.getBlock(x, y, z);
+                        if (blk == Blocks.air) continue;
+                        int bm = w.getBlockMetadata(x, y, z);
+                        // 键 = id<<4|meta，保持首次出现顺序
+                        Map<Integer, int[]> bag = (blk instanceof BlockLeavesBase) ? leaves : logs;
+                        if (blk instanceof BlockLeavesBase && leavesSample == null) {
+                            leavesSample = blk;
+                            leavesMeta = bm;
+                        }
+                        Integer key = Integer.valueOf((Block.getIdFromBlock(blk) << 4) | (bm & 15));
+                        int[] e = bag.get(key);
+                        if (e == null) {
+                            e = new int[]{Block.getIdFromBlock(blk), bm & 15, 0};
+                            bag.put(key, e);
+                        }
+                        e[2]++;
+                    }
+                }
+            }
+            if (logs.isEmpty() && leaves.isEmpty()) return "不支持：树苗未长成（沙箱内无方块）";
+
+            out.logIds = new int[logs.size()];
+            out.logMetas = new int[logs.size()];
+            out.logCounts = new int[logs.size()];
+            int i = 0;
+            for (int[] e : logs.values()) {
+                out.logIds[i] = e[0];
+                out.logMetas[i] = e[1];
+                out.logCounts[i] = e[2];
+                i++;
+            }
+            out.leafIds = new int[leaves.size()];
+            out.leafMetas = new int[leaves.size()];
+            out.leafCounts = new int[leaves.size()];
+            out.leafDenoms = new int[leaves.size()];
+            i = 0;
+            for (int[] e : leaves.values()) {
+                out.leafIds[i] = e[0];
+                out.leafMetas[i] = e[1];
+                out.leafCounts[i] = e[2];
+                out.leafDenoms[i] = leafDenom(Block.getBlockById(e[0]), e[1]);
+                i++;
+            }
+            if (leavesSample == null) {
+                cpw.mods.fml.common.FMLLog.info("[wheelchair] tree %s produced no leaves (meta %s)",
+                        new Object[]{Block.blockRegistry.getNameForObject(b), Integer.valueOf(leavesMeta)});
+            }
+            return null;
+        } catch (Throwable t) {
+            return fail(t);
+        } finally {
+            clearSandbox();
+        }
+    }
+
+    private static String resolveGraft(Block b, ItemStack subject, FacilityLine.Template out) {
+        SandboxWorld w = world();
+        clearSandbox();
+        try {
+            out.graft = true;
+            out.graftId = Block.getIdFromBlock(b);
+            out.graftMeta = subject.getItemDamage();
+
+            // 宿主放上方一格，updateTick 生出的果实方块落在下方。
+            // 每轮重放宿主：树叶系 updateTick 会因“附近无原木”自毁，不重放就永远不在位
+            Block fruit = null;
+            for (int i = 0; i < 512; i++) {
+                w.setBlockToAir(CX, BASE, CZ);
+                place(CX, BASE + 1, CZ, b, out.graftMeta);
+                b.updateTick(w, CX, BASE + 1, CZ, RAND);
+                Block g = w.getBlock(CX, BASE, CZ);
+                if (g != Blocks.air && g != b) {
+                    fruit = g;
+                    break;
+                }
+            }
+            if (fruit == null) return "不支持：宿主 updateTick 未生成果实方块（512 次未命中）";
+            out.fruitId = Block.getIdFromBlock(fruit);
+
+            int meta = growMeta(fruit); // 果实方块自己推熟（IGrowable），提高可采 meta
+            ItemStack product = productOf(fruit, meta);
+            if (product == null) return "不支持：果实方块无法解析产物（getDrops 与 ItemStack 字段都为空）";
+            out.productId = Item.getIdFromItem(product.getItem());
+            out.productMeta = product.getItemDamage();
+            return null;
+        } catch (Throwable t) {
+            return fail(t);
+        } finally {
+            clearSandbox();
+        }
+    }
+
+    // ---------------------------------------------------------------- settle
+
+    /** 一株一轮结算，产出塞进 out（真掷，不使用期望值）。mob = 沙箱击杀一个个体 */
+    public static void settle(FacilityLine line, List<ItemStack> out) {
+        FacilityLine.Template t = line.tpl;
+        if (t.mob) {
+            if (t.mobName != null) killOne(t.mobName, t, out);
+            return;
+        }
+        if (t.sapling) settleTree(t, out);
+        else if (t.graft) settleGraft(t, out);
+        else if (t.flowerLike) settleFlower(t, out);
+        else settleCrop(t, out);
+    }
+
+    /**
+     * 沙箱击杀一个个体（D 形态）：新建实体 → 成年 → recentlyHit=100（稀有掉落掷点）
+     * → 剪毛（IShearable）→ 无主体致命击杀 → 读 capturedDrops。
+     *
+     * 依据（forgeBin 字节码实证 2026-12-04）：EntityLivingBase.onDeath 自己置
+     * captureDrops=true→clear→dropFewItems/dropEquipment/dropRareDrop→false，
+     * 然后【总是】触发 ForgeHooks.onLivingDrops(this, source, this.capturedDrops, …)
+     * —— mod 的 LivingDropsEvent 改写直接写进 capturedDrops 列表；事件未取消才逐个
+     * spawnEntityInWorld，而沙箱拒绝一切 spawn（实体永不泄漏，§2 纪律 2）。
+     * attackEntityFrom 同步走完 onDeath（同调用栈），返回后读列表即全链结果。
+     */
+    private static void killOne(String name, FacilityLine.Template t, List<ItemStack> out) {
+        SandboxWorld w = world();
+        try {
+            Entity e = EntityList.createEntityByName(name, w);
+            if (e == null || !(e instanceof EntityLivingBase)) return;
+            EntityLivingBase liv = (EntityLivingBase) e;
+            liv.setLocationAndAngles(CX + 0.5D, BASE + 1, CZ + 0.5D, 0.0F, 0.0F);
+            if (liv instanceof EntityAgeable) ((EntityAgeable) liv).setGrowingAge(0); // func_146066_aG = !isChild
+            if (t.mobVariant >= 0 && liv instanceof EntitySheep) ((EntitySheep) liv).setFleeceColor(t.mobVariant);
+            if (RECENTLY_HIT != null) {
+                try { RECENTLY_HIT.setInt(liv, 100); } catch (Throwable ignored) {} // protected 字段，反射置位
+            }
+            if (t.shearable && liv instanceof IShearable) {
+                IShearable sh = (IShearable) liv;
+                if (sh.isShearable(SHEARS, w, CX, BASE, CZ)) {
+                    java.util.ArrayList wool = sh.onSheared(SHEARS, w, CX, BASE, CZ, 0);
+                    if (wool != null) {
+                        for (int i = 0; i < wool.size(); i++) {
+                            Object o = wool.get(i);
+                            if (o instanceof ItemStack) out.add((ItemStack) o);
+                        }
+                    }
+                }
+            }
+            // 无主体伤害源：looting 恒 0、无复仇链/援军（§设计安全边界）；Float.MAX_VALUE 绕过重伤抗性分支
+            boolean died = liv.attackEntityFrom(DamageSource.generic, Float.MAX_VALUE);
+            if (!died || liv.getHealth() > 0.0F) {
+                cpw.mods.fml.common.FMLLog.warning("[wheelchair] sandbox kill failed (invulnerable?): %s", name);
+                return;
+            }
+            List drops = liv.capturedDrops;
+            if (drops == null) return;
+            for (int i = 0; i < drops.size(); i++) {
+                Object o = drops.get(i);
+                if (o instanceof EntityItem) {
+                    ItemStack s = ((EntityItem) o).getEntityItem();
+                    if (s != null) out.add(s);
+                }
+            }
+        } catch (Throwable ex) {
+            cpw.mods.fml.common.FMLLog.warning("[wheelchair] facility mob kill failed: %s", String.valueOf(ex));
+        }
+    }
+
+    private static void settleCrop(FacilityLine.Template t, List<ItemStack> out) {
+        Block b = Block.getBlockById(t.blockId);
+        if (b == null) return;
+        SandboxWorld w = world();
+        try {
+            w.setBlock(CX, BASE, CZ, b, t.blockMeta, 0);
+            List drops = b.getDrops(w, CX, BASE, CZ, t.blockMeta, 0);
+            if (drops != null) {
+                for (Object o : drops) {
+                    if (o instanceof ItemStack) out.add((ItemStack) o);
+                }
+            }
+        } catch (Throwable e) {
+            cpw.mods.fml.common.FMLLog.warning("[wheelchair] facility crop settle failed: %s", String.valueOf(e));
+        } finally {
+            w.setBlockToAir(CX, BASE, CZ);
+        }
+    }
+
+    private static void settleFlower(FacilityLine.Template t, List<ItemStack> out) {
+        // 自定规则（§4.3）：每株每周期 2 朵自身，与神秘花 1 花→2 花瓣同比率
+        Item item = Item.getItemById(t.itemId);
+        if (item == null) return;
+        out.add(new ItemStack(item, 2, t.itemMeta));
+    }
+
+    private static void settleTree(FacilityLine.Template t, List<ItemStack> out) {
+        for (int i = 0; i < t.logIds.length; i++) {
+            Block log = Block.getBlockById(t.logIds[i]);
+            if (log == null) continue;
+            Item item = Item.getItemFromBlock(log);
+            if (item != null) out.add(new ItemStack(item, t.logCounts[i], t.logMetas[i]));
+        }
+        for (int i = 0; i < t.leafIds.length; i++) {
+            Block leaf = Block.getBlockById(t.leafIds[i]);
+            if (leaf == null) continue;
+            int denom = t.leafDenoms[i] > 0 ? t.leafDenoms[i] : leafDenom(leaf, t.leafMetas[i]);
+            if (denom <= 0) continue;
+            Item drop = null;
+            int dmg = 0;
+            try {
+                drop = leaf.getItemDropped(t.leafMetas[i], RAND, 0);
+                dmg = leaf.damageDropped(t.leafMetas[i]);
+            } catch (Throwable e) {
+                continue;
+            }
+            if (drop == null || drop == Item.getItemFromBlock(Blocks.air)) continue;
+            for (int n = 0; n < t.leafCounts[i]; n++) {
+                if (RAND.nextInt(denom) == 0) out.add(new ItemStack(drop, 1, dmg));
+            }
+        }
+    }
+
+    private static void settleGraft(FacilityLine.Template t, List<ItemStack> out) {
+        Block host = Block.getBlockById(t.graftId);
+        if (host == null) return;
+        SandboxWorld w = world();
+        try {
+            w.setBlock(CX, BASE + 1, CZ, host, t.graftMeta, 0);
+            w.setBlockToAir(CX, BASE, CZ);
+            host.updateTick(w, CX, BASE + 1, CZ, RAND);
+            Block g = w.getBlock(CX, BASE, CZ);
+            if (g != Blocks.air && Block.getIdFromBlock(g) == t.fruitId) {
+                Item item = Item.getItemById(t.productId);
+                if (item != null) out.add(new ItemStack(item, 1, t.productMeta));
+            }
+        } catch (Throwable e) {
+            cpw.mods.fml.common.FMLLog.warning("[wheelchair] facility graft settle failed: %s", String.valueOf(e));
+        } finally {
+            w.setBlockToAir(CX, BASE + 1, CZ);
+            w.setBlockToAir(CX, BASE, CZ);
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private static int chooseSoil(Block b, int meta) {
+        SandboxWorld w = world();
+        Block[] soils = {Blocks.farmland, Blocks.dirt, Blocks.grass, Blocks.sand, Blocks.soul_sand};
+        for (int i = 0; i < soils.length; i++) {
+            w.setBlock(CX, BASE - 1, CZ, soils[i], 0, 0);
+            try {
+                if (b.canBlockStay(w, CX, BASE, CZ)) return Block.getIdFromBlock(soils[i]);
+            } catch (Throwable t) {
+                // 该底土探测异常不影响继续试下一种
+            }
+        }
+        return Block.getIdFromBlock(Blocks.dirt);
+    }
+
+    /** 用方块自己的骨粉逻辑推熟，返回最终 meta（零硬编码表） */
+    private static int growMeta(Block b) {
+        SandboxWorld w = world();
+        if (b instanceof IGrowable) {
+            IGrowable g = (IGrowable) b;
+            for (int i = 0; i < 128; i++) {
+                if (!g.func_149851_a(w, CX, BASE, CZ, false)) break;
+                g.func_149853_b(w, RAND, CX, BASE, CZ);
+            }
+        }
+        return w.getBlockMetadata(CX, BASE, CZ);
+    }
+
+    private static int leafDenom(Block leaf, int meta) {
+        if (LEAF_DENOM == null) return 20;
+        try {
+            Object v = LEAF_DENOM.invoke(leaf, Integer.valueOf(meta));
+            return ((Integer) v).intValue();
+        } catch (Throwable t) {
+            return 20;
+        }
+    }
+
+    /** 果实方块的产物：先问 getDrops，空则读它的 public ItemStack 字段（berry 类） */
+    private static ItemStack productOf(Block fruit, int meta) {
+        SandboxWorld w = world();
+        try {
+            List drops = fruit.getDrops(w, CX, BASE, CZ, meta, 0);
+            if (drops != null) {
+                for (Object o : drops) {
+                    if (o instanceof ItemStack) return ((ItemStack) o).copy();
+                }
+            }
+        } catch (Throwable t) {
+            cpw.mods.fml.common.FMLLog.warning("[wheelchair] fruit getDrops failed: %s", String.valueOf(t));
+        }
+        Field[] fields = fruit.getClass().getFields();
+        for (int i = 0; i < fields.length; i++) {
+            if (fields[i].getType() != ItemStack.class) continue;
+            try {
+                Object v = fields[i].get(fruit);
+                if (v instanceof ItemStack) return ((ItemStack) v).copy();
+            } catch (Throwable t) {
+                // 读不到该字段就换下一个
+            }
+        }
+        return null;
+    }
+
+    /** 把方块放进沙箱 */
+    private static void place(int x, int y, int z, Block b, int meta) {
+        world().setBlock(x, y, z, b, meta, 0);
+    }
+
+    /** 清掉沙箱区域里的一切方块（树会长出 7×24×7 的一片，必须整区清，§2 纪律 2/4）。
+     *  实体不进沙箱：SandboxWorld#spawnEntityInWorld 一律拒绝。 */
+    private static void clearSandbox() {
+        SandboxWorld w = world();
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                for (int dy = -1; dy < 24; dy++) {
+                    w.setBlockToAir(CX + dx, BASE + dy, CZ + dz);
+                }
+            }
+        }
+    }
+
+    private static String fail(Throwable t) {
+        cpw.mods.fml.common.FMLLog.warning("[wheelchair] facility resolve failed: %s", String.valueOf(t));
+        return "不支持：" + t.getClass().getSimpleName() + ": " + t.getMessage();
+    }
+
+    /** probe 输出：模板摘要，供 /wheelchair facility probe 打印 */
+    public static String describe(FacilityLine.Template t) {
+        StringBuilder sb = new StringBuilder();
+        if (t.mob) {
+            sb.append("生物 ").append(t.mobName).append(t.shearable ? " 剪毛+击杀" : " 击杀")
+                    .append(" 产物(试杀快照)=");
+            for (int i = 0; i < t.mobProdIds.length; i++) {
+                sb.append(name(Item.getItemById(t.mobProdIds[i]), t.mobProdMetas[i], t.mobProdCounts[i]));
+            }
+            if (t.mobVariant >= 0) sb.append(" 变体=").append(t.mobVariant);
+            if (t.infMilk) sb.append(" 牛奶=\u221e(R3)");
+        } else if (t.sapling) {
+            sb.append("树 树干=");
+            for (int i = 0; i < t.logIds.length; i++) {
+                sb.append(name(Block.getBlockById(t.logIds[i]), t.logMetas[i], t.logCounts[i]));
+            }
+            sb.append(" 树叶=").append(t.leafTotal());
+            for (int i = 0; i < t.leafIds.length; i++) {
+                sb.append(" [").append(Block.blockRegistry.getNameForObject(Block.getBlockById(t.leafIds[i])))
+                        .append('/').append(t.leafMetas[i]).append('x').append(t.leafCounts[i])
+                        .append(" 1/").append(t.leafDenoms[i]).append(']');
+            }
+        } else if (t.graft) {
+            sb.append("宿主=").append(Block.blockRegistry.getNameForObject(Block.getBlockById(t.graftId)))
+                    .append(" 果实方块=").append(t.fruitId <= 0 ? "?" : Block.blockRegistry.getNameForObject(Block.getBlockById(t.fruitId)))
+                    .append(" 产物=").append(name(Item.getItemById(t.productId), t.productMeta, 1));
+        } else if (t.flowerLike) {
+            sb.append("花分株 每株每周期 2 朵自身 ").append(name(Item.getItemById(t.itemId), t.itemMeta, 1));
+        } else {
+            sb.append("作物 方块=").append(Block.blockRegistry.getNameForObject(Block.getBlockById(t.blockId)))
+                    .append(" 成熟meta=").append(t.blockMeta).append(" 底土=")
+                    .append(Block.blockRegistry.getNameForObject(Block.getBlockById(t.soilId)));
+        }
+        return sb.toString();
+    }
+
+    private static String name(Block b, int meta, int count) {
+        if (b == null) return "?";
+        return "[" + Block.blockRegistry.getNameForObject(b) + "/" + meta + "x" + count + "]";
+    }
+
+    private static String name(Item item, int meta, int count) {
+        if (item == null) return "?";
+        return "[" + Item.itemRegistry.getNameForObject(item) + "/" + meta + "x" + count + "]";
+    }
+}

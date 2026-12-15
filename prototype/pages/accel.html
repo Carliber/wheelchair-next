@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>轮椅Mod 终端 · 加速</title>
+<link rel="stylesheet" href="common.css">
+<style>
+body { width:auto; min-width:0; }
+#cap, #cap2 { position:static; }
+#bar { position:relative; margin:8px auto 0; height:20px; }
+#scr { position:relative; margin:8px auto 0; background:#1a1a1a; border:1px solid #555; }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="scr"></div>
+<div class="cap" id="cap"></div>
+<div class="cap" id="cap2">手杖(加速)右键方块 = 区域 · 右键生物 = 单体 · 档位左键放大 右键缩小 · 时长 -1 永久</div>
+<script src="sim.js"></script>
+<script>
+var A=[ ['主世界 (128,64,-35)',4,4,120],['主世界 (130,64,-35)',4,8,-1],['下界 (12,70,88)',4,4,300],['主世界 (33,64,-90)',8,2,45] ];
+var M=[ ['小牛',8,60],['鸡',4,-1] ];
+CUR='accel';
+mount(function(L,Y){
+  var rows=[], i=0;
+  A.forEach(function(a){ rows.push(rowS(i++,'#7fc8ff', a[0]+' <span class="dim">[区域 '+a[1]+'格]</span> 剩余'+(a[3]<0?'永久':a[3]+'s')+' · 负载'+(a[2]-1)+'/t', [R('×'+a[2],14),R('X',12)])); });
+  M.forEach(function(m){ rows.push(rowS(i++,'#ffff55', m[0]+' <span class="dim">[单体]</span> 剩余'+(m[2]<0?'永久':m[2]+'s'), [R('×'+m[1],14),R('X',12)])); });
+  var title='标记 '+rows.length+' · 负载 '+(function(){var s=0;A.forEach(function(a){s+=a[2]-1;});return s;})()+'/t';
+  return listBody(L,Y,title,rows);
+},'list');
+</script>
+</body>
+</html>

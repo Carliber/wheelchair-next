@@ -144,11 +144,28 @@ public class ItemStaff extends Item {
         return base + wheelchair.value.StaffProfile.modeSuffix();
     }
 
-    /** 加速模式右键生物: 单体加速标记 (加入/再点移除); 其余模式 vanilla 行为 */
+    /** 加速模式右键生物: 单体加速标记 (加入/再点移除);
+     *  普通模式(0)右键生物 = 捕捉进设施产线（牧场 D 形态，实体消失、同注册名行 S+1）。
+     *  其余模式 vanilla 行为。普通态右键生物无 vanilla 行为，零冲突。 */
     @Override
     public boolean itemInteractionForEntity(ItemStack stack, EntityPlayer p, EntityLivingBase target) {
         if (p.worldObj.isRemote) return false;
         wheelchair.value.StaffProfile prof = wheelchair.value.StaffProfile.get(p.worldObj);
+        if (!p.isSneaking() && prof.topMode == 0) {
+            wheelchair.value.FacilityLine[] row = new wheelchair.value.FacilityLine[1];
+            String err = wheelchair.facility.FacilitySampler.captureEntity(p.worldObj, target, row);
+            if (err != null) {
+                p.addChatMessage(new net.minecraft.util.ChatComponentText("\u00a7c捕捉失败: " + err));
+                return false; // 失败不消耗交互，vanilla 行为照旧
+            }
+            target.setDead(); // 实体转入虚拟牧场，不产生掉落
+            wheelchair.value.FacilityLine l = row[0];
+            p.addChatMessage(new net.minecraft.util.ChatComponentText(
+                    "\u00a7a已捕捉 " + target.getCommandSenderName() + " -> " + l.subject
+                            + " S=" + l.S + "/" + l.cap
+                            + (l.tpl.infMilk ? " \u00a7e牛奶\u221e(R3)" : "")));
+            return true;
+        }
         if (!p.isSneaking() && prof.topMode == 4) {
             wheelchair.value.AccelHub hub = wheelchair.value.AccelHub.get();
             if (hub == null) return false;
@@ -167,40 +184,9 @@ public class ItemStaff extends Item {
      *  down to bedrock inside the home chunk; clear every NBT-free block
      *  above — drops go to storage via the frame-sliced dig task. */
     private static void landLevel(net.minecraft.entity.player.EntityPlayerMP p, World world) {
-        int cx = ((int) Math.floor(p.posX)) >> 4;
-        int cz = ((int) Math.floor(p.posZ)) >> 4;
-        int baseY = (int) Math.floor(p.posY); // 脚
-        java.util.List<int[]> clear = new java.util.ArrayList<int[]>();
-        int filled = 0;
-        for (int xx = cx * 16; xx < cx * 16 + 16; xx++) {
-            for (int zz = cz * 16; zz < cz * 16 + 16; zz++) {
-                for (int y = baseY; y <= 255; y++) { // 地面(脚)起全清, 含人物站位两格
-                    net.minecraft.block.Block b = world.getBlock(xx, y, zz);
-                    if (b == null || b.isAir(world, xx, y, zz)) continue;
-                    if (world.getTileEntity(xx, y, zz) != null) continue; // 保容器/机器
-                    clear.add(new int[]{xx, y, zz});
-                }
-                for (int y = baseY - 1; y >= 0; y--) { // 下方: 空气/水填泥土, 到基岩
-                    net.minecraft.block.Block b = world.getBlock(xx, y, zz);
-                    if (b.isAir(world, xx, y, zz)
-                            || b == net.minecraft.init.Blocks.water
-                            || b == net.minecraft.init.Blocks.flowing_water) {
-                        world.setBlock(xx, y, zz, net.minecraft.init.Blocks.dirt);
-                        filled++;
-                    }
-                }
-            }
-        }
-        wheelchair.value.StaffProfile prof = wheelchair.value.StaffProfile.get(world);
-        wheelchair.value.StaffProfile snap = new wheelchair.value.StaffProfile("snap");
-        snap.silk = prof.silk;
-        snap.fortune = prof.fortune;
-        wheelchair.value.StaffDigTask.start(p,
-                new wheelchair.value.StaffDigTask.ListCells(world, clear,
-                        (int) Math.floor(p.posX), baseY, (int) Math.floor(p.posZ), false),
-                snap, true);
-        p.addChatMessage(new net.minecraft.util.ChatComponentText(
-                "§a整地: 填充 " + filled + " 格 · 清理 " + clear.size() + " 块(掉落入存储)"));
+        // frame-sliced (16 x-slices, one per tick) — no single-tick 65k block scan
+        wheelchair.value.StaffDigTask.startLand(p, world);
+        p.addChatMessage(new net.minecraft.util.ChatComponentText("§a整地: 开始(分帧执行)"));
     }
 
     private static String machineName(World w, int x, int y, int z) {

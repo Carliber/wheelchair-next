@@ -3,7 +3,6 @@ package wheelchair.mixin;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -46,9 +45,11 @@ public abstract class MixinItemStack {
      * items registered before us — later mods keep a 64 limit and vanilla's
      * per-slot merge math then breaks big stacks. Always report int-max for
      * anything that was stackable; true unstackables stay 1.
+     * @Inject(HEAD, cancellable) instead of @Overwrite — same reason as
+     * MixinInventoryPlayer (member remap format our AP chain cannot emit).
      */
-    @Overwrite
-    public int getMaxStackSize() {
-        return wheelchair$self().getItem().getItemStackLimit() == 1 ? 1 : Integer.MAX_VALUE;
+    @Inject(method = "getMaxStackSize", at = @At("HEAD"), cancellable = true)
+    private void wheelchair$bigLimit(CallbackInfoReturnable<Integer> cir) {
+        cir.setReturnValue(wheelchair$self().getItem().getItemStackLimit() == 1 ? 1 : Integer.MAX_VALUE);
     }
 }

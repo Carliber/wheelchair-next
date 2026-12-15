@@ -31,6 +31,9 @@ public final class StaffProfile extends WorldSavedData {
 
     /** the world's profile (created on first access) */
     public static StaffProfile get(World w) {
+        // perWorldStorage is per-dimension: one profile per save (overworld copy)
+        net.minecraft.world.World w0 = net.minecraftforge.common.DimensionManager.getWorld(0);
+        if (w0 != null) w = w0;
         StaffProfile p = (StaffProfile) w.perWorldStorage.loadData(StaffProfile.class, KEY);
         if (p == null) {
             p = new StaffProfile(KEY);

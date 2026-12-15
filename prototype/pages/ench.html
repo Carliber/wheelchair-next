@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>轮椅Mod 终端 · 附魔</title>
+<link rel="stylesheet" href="common.css">
+<style>
+body { width:auto; min-width:0; }
+#cap, #cap2 { position:static; }
+#bar { position:relative; margin:8px auto 0; height:20px; }
+#scr { position:relative; margin:8px auto 0; background:#1a1a1a; border:1px solid #555; }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="scr"></div>
+<div class="cap" id="cap"></div>
+<div class="cap" id="cap2">目标槽放物品 · 点附魔行 → 数字框输入级数 · 应用 = 单包提交全成或全不成 · 存/取经验</div>
+<script src="sim.js"></script>
+<script>
+var E=[ ['锋利',3,40],['亡灵杀手',0,22],['耐久',3,0],['抢夺',0,40],['效率',5,0],['精准采集',0,30],['保护',4,0],['火焰附加',2,26] ];
+CUR='ench';
+// v30 画布构图: 切换器 + 全宽附魔面板(头部槽/经验 + 行卡 + 应用行) + 底锚背包
+mount(function(L,Y){
+  var gy=Y.gy, pb=Y.iy-4, ay=pb-18, listY=gy+26, listH=ay-2-listY;
+  var h=navPager(Math.floor((L.winW-62)/2));
+  h+=canvasPanel(L.x,gy,L.winW,pb-gy,'');
+  h+=slot(L.x+7,gy+3)+txt(L.x+29,gy+8,'<span class="dim">待附魔物品</span>');
+  h+='<div class="t" style="'+abs(L.x+140,gy+8,L.winW-148)+'text-align:right"><span class="g">9900点</span></div>';
+  h+=div(L.x+7,gy+24,L.winW-16,1,'','background:#999');
+  _rw=L.winW-23;
+  var vis=Math.max(1,Math.floor(listH/16));
+  var rows=E.slice(0,vis).map(function(e,i){ return rowS(i,'#c6c6c6', e[0]+' <span class="dim">Lv'+e[1]+'</span> · 经验'+e[2]+'点', [R(''+e[1],12)]); });
+  h+='<div style="'+abs(L.x+7,listY,_rw,listH)+'overflow:hidden"><div style="position:relative">'+rows.join('')+'</div></div>';
+  h+=vbar(L.x+L.winW-12,listY-2,listH+2,0.2);
+  h+=btn(L.x+7,ay,24,12,'应用','sel')+txt(L.x+35,ay+2,'3级 <span class="hot">120点</span>');
+  h+=btn(L.x+L.winW-43,ay,18,12,'存')+btn(L.x+L.winW-23,ay,16,12,'取');
+  h+=canvasInv(L,Y);
+  return h;
+},'list');
+</script>
+</body>
+</html>

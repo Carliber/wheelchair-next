@@ -1,0 +1,52 @@
+/* 轮椅Mod 终端原型。纯绝对定位, 坐标 = GuiStoragePage.java 的 GUI px, 1 GUI px = var(--z) CSS px (默认 2)。
+   颜色 = GuiStoragePage.java 41-50 行常量。窗口 214×ySize, 边框画在内部 (bevel 0..3 / xSize-3..xSize)。 */
+:root { --z:2; }
+:where(body, body *) { margin:0; padding:0; box-sizing:border-box; }
+html, body { background:#2c2c2c; font-family:"Courier New",monospace; color:#e0e0e0; }
+body { position:relative; width:calc(214px*var(--z) + 36px); min-height:100vh; margin:0 auto; overflow-y:scroll; scrollbar-gutter:stable; }
+#root { position:absolute; left:18px; top:18px; }
+.cap{ position:absolute; left:0; width:100%; font-size:12px; line-height:16px; color:#888; text-align:center; }
+
+.win { position:absolute; background:#c6c6c6; color:#404040; overflow:hidden; }
+/* 边框 = bevel(x,y,xSize,ySize,3): 左/上 #fff, 右/下 #555, 画在窗口内 */
+.bv { position:absolute; pointer-events:none; }
+
+/* vanilla 控件 (widgets.png): 1px outline #030303, 1px top highlight #aaa, gradient #6b6b6b→#707070→#565656 */
+.btn { position:absolute; text-align:center; color:#e0e0e0; cursor:pointer; user-select:none; white-space:nowrap; overflow:hidden;
+       background:linear-gradient(#6b6b6b,#707070 40%,#565656); border:calc(1px*var(--z)) solid #030303; box-shadow:inset 0 calc(1px*var(--z)) 0 #aaa; }
+.btn:hover { background:linear-gradient(#bec7ff,#808ac1 40%,#5c669d); color:#ffffa0; }
+.btn.on { background:#c6c6c6; box-shadow:none; color:#404040; }  /* v30 去绿: 选中/激活 = 平灰, 同 .sel */
+.btn.dis { background:linear-gradient(#4a4a4a,#4f4f4f 40%,#3f3f3f); box-shadow:inset 0 calc(1px*var(--z)) 0 #6a6a6a; color:#a0a0a0; cursor:default; }
+.txt { position:absolute; background:#000; border:calc(1px*var(--z)) solid #a0a0a0; color:#e0e0e0; font-family:inherit; font-size:calc(8px*var(--z)); padding:0 calc(3px*var(--z)); outline:none; }
+.txt:focus { border-color:#fff; }
+/* 槽 slotRect: 16 anchor + 1 bevel 每边 = 18×18 footprint, bevel 向外 */
+.slot { position:absolute; width:calc(18px*var(--z)); height:calc(18px*var(--z)); background:#8b8b8b; border:calc(1px*var(--z)) solid; border-color:#373737 #fff #fff #373737; }
+/* 滚动条 drawScrollbar: 底 #8b8b8b, bevel(…,2) 内凹, knob 4×24 #c6c6c6 bevel(…,1) */
+.vbar { position:absolute; background:#8b8b8b; }
+.vbar .k { position:absolute; background:#c6c6c6; border:calc(1px*var(--z)) solid; border-color:#fff #555 #555 #fff; }
+.t { position:absolute; font-size:calc(8px*var(--z)); line-height:calc(8px*var(--z)); color:#404040; white-space:nowrap; }
+/* 亮语义色 = 原版色值, 按 vanilla drawStringWithShadow 范式带影 (同字形偏移 +1 GUI px, 颜色×25%) —
+   原版附魔台即用 0x80FF20+阴影 画在浅灰面板上; 中性灰提深到 #555555, 不带影 (vanilla 面板标签画法) */
+/* v30 去绿: 不自造亮绿强调; 数值同上位深灰 (#303030), 语义只留 红(hot)/黄(rare) + 中性灰 */
+.g { color:#303030; }
+.dim { color:#555555; }
+.hot { color:#ff5555; text-shadow:calc(1px*var(--z)) calc(1px*var(--z)) 0 #3f1515; }
+.rare { color:#ffff55; text-shadow:calc(1px*var(--z)) calc(1px*var(--z)) 0 #3f3f15; }
+/* 熔炉箭头 24×16 (furnace.png u176 v14): 底 = 深灰实心箭头 (#8b8b8b 底色上的 #373737 轮廓), 填充 = 白色实心 */
+.arrow { position:absolute; }
+.arrow .base, .arrow .fill { position:absolute; left:0; top:0; width:calc(24px*var(--z)); height:calc(16px*var(--z)); }
+.arrow .base { background:#373737; clip-path:polygon(0 35%,45% 35%,45% 10%,100% 50%,45% 90%,45% 65%,0 65%); }
+.arrow .fill { background:#fff; clip-path:polygon(0 35%,45% 35%,45% 10%,100% 50%,45% 90%,45% 65%,0 65%); }
+/* 行卡 (能源/加速/生物/设施页): 156×22, pitch 24 */
+.row { position:absolute; background:rgba(0,0,0,.14); border:calc(1px*var(--z)) solid #9a9a9a; }
+.row .st { position:absolute; border:calc(1px*var(--z)) solid #030303; }
+.row .l1, .row .l2 { position:absolute; white-space:nowrap; overflow:hidden; font-size:calc(8px*var(--z)); line-height:calc(8px*var(--z)); }
+.row .l1 { color:#404040; } .row .l2 { color:#555555; }
+/* 索引 */
+.idx { position:absolute; left:18px; top:66px; width:calc(214px*var(--z)); }
+.idx a { position:absolute; left:0; width:calc(208px*var(--z)); height:calc(16px*var(--z)); line-height:calc(16px*var(--z)); padding:0 calc(6px*var(--z)); background:#c6c6c6; color:#404040; text-decoration:none; font-size:calc(7px*var(--z)); border:calc(1px*var(--z)) solid; border-color:#fff #555 #555 #fff; }
+.idx a span { color:#707070; margin-left:calc(6px*var(--z)); }
+/* 预览画布 */
+.canvas { position:absolute; background:#000; overflow:hidden; }
+.canvas .lbl { position:absolute; left:6px; top:6px; font-size:18px; color:#e0e0e0; z-index:5; font-family:monospace; }
+.canvas .lbl.bad { color:#ff5555; }

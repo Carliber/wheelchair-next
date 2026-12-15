@@ -638,6 +638,7 @@ public class GuiStoragePage extends GuiContainer implements VirtualSlotHost {
     /** badge format: full digits up to 4 characters; then K (integers, they
      *  start at 10K), M/G with one decimal below 10x the unit ("1.2M", "2.1G") */
     private static String fmt(long n) {
+        if (n == wheelchair.value.StorageData.INF) return "\u221e";
         if (n >= 1000000000L) return String.format(java.util.Locale.US, "%.1fG", n / 1000000000.0);
         if (n >= 10000000L) return (n / 1000000L) + "M";
         if (n >= 1000000L) return String.format(java.util.Locale.US, "%.1fM", n / 1000000.0);
@@ -646,6 +647,7 @@ public class GuiStoragePage extends GuiContainer implements VirtualSlotHost {
     }
 
     private static String fmtShort(long n) {
+        if (n == wheelchair.value.StorageData.INF) return "\u221e";
         if (n >= 1000000000L) return (n / 1000000000L) + "G";
         if (n >= 1000000L) return (n / 1000000L) + "M";
         if (n >= 1000L) return (n / 1000L) + "K";

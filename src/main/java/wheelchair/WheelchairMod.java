@@ -51,6 +51,12 @@ public class WheelchairMod {
     public static boolean enchLimit = true;
     /** enchant page: 适配 — only list enchantments that can apply to the item */
     public static boolean enchAdaptive = true;
+    /** virtual facility: cycle length in ticks (all line types, default 10s) */
+    public static int facilityPeriodTicks = 200;
+    /** virtual facility: growth-stock cap (S upper bound, default 64) */
+    public static int facilityCap = 64;
+    /** mob store: per-line captive NBT snapshot ceiling (default 65536; loud rejection, MAX_VALUE = unlimited) */
+    public static int mobSnapshotCap = 65536;
 
     public static SimpleNetworkWrapper network;
 
@@ -76,6 +82,12 @@ public class WheelchairMod {
                 "EU to RF conversion (community convention 1EU=4RF)").getInt());
         enchLimit = cfg.get("ench", "limitLevels", true,
                 "Enchant page: checkbox 上限 ON = respect each enchantment's game max level (default); unchecked = levels up to 255").getBoolean(true);
+        facilityPeriodTicks = Math.max(1, cfg.get("facility", "periodSeconds", 10,
+                "Virtual facility cycle length in seconds (shared by crop/tree/flower/fruit lines)").getInt()) * 20;
+        facilityCap = Math.max(1, cfg.get("facility", "cap", 64,
+                "Virtual facility growth-stock cap (S upper bound)").getInt());
+        mobSnapshotCap = cfg.get("facility", "mobSnapshotCap", 65536,
+                "Per-line NBT snapshot ceiling for captured mobs (loud rejection beyond; Integer.MAX_VALUE = unlimited)").getInt();
         if (cfg.hasChanged()) cfg.save();
 
         proxy.preInit(); // client: keybind O + task queue
@@ -133,6 +145,11 @@ public class WheelchairMod {
         wheelchair.server.EnergyTick.install();
         // acceleration-mark engine (TE extra ticks + entity timers)
         wheelchair.value.AccelHub.install();
+        // virtual facility cycle (crop/tree/flower/fruit lines)
+        wheelchair.server.FacilityTick.install();
+        // AE2 bridge cell: ME network reads/writes the wheelchair storage — item + handler
+        // registration live in AeCompat.init (only when AE2 is present; silent skip otherwise)
+        wheelchair.ae.AeCompat.init();
         NetworkRegistry.INSTANCE.registerGuiHandler(this, proxy);
         // 手杖配方 = 与 vanilla 木铲完全一样 (X/#/#, X=木板)。两个配方共存于同一
         // 输入 — 这就是合成切换 (‹ ›) 的测试场景: 同输入多产物循环
@@ -146,7 +163,6 @@ public class WheelchairMod {
     @Mod.EventHandler
     public void postInit(FMLPostInitializationEvent e) {
         proxy.postInit(); // client: short-count digit renderer (container GUIs + HUD)
-        RecipeIndex.build();
         // every item stacks to Integer.MAX_VALUE (user feature): reflective patch
         // of Item.maxStackSize (mapped field, works dev + obf)
         int patched = 0;
@@ -181,6 +197,7 @@ public class WheelchairMod {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent e) {
+        AsjBiomeCompat.fixWebBiomeId(); // before ASJCore validates it in FMLServerStartedEvent
         RecipeIndex.build();
         PriceRegistry.build();
         e.registerServerCommand(new CommandWheelchair());

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>轮椅Mod 终端 · 生物</title>
+<link rel="stylesheet" href="common.css">
+<style>
+body { width:auto; min-width:0; }
+#cap, #cap2 { position:static; }
+#bar { position:relative; margin:8px auto 0; height:20px; }
+#scr { position:relative; margin:8px auto 0; background:#1a1a1a; border:1px solid #555; }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="scr"></div>
+<div class="cap" id="cap"></div>
+<div class="cap" id="cap2">生物库 · 左键行 = 取出刷怪蛋 ×1 · Shift = 整组</div>
+<script src="sim.js"></script>
+<script>
+var B=[ ['小牛','白',2,'#9a7a5a'],['鸡','—',5,'#d8d0c0'],['羊','白',3,'#e0e0e0'],['猪','—',1,'#e0a0a0'],['马','棕',1,'#a07840'],['狼','灰',2,'#c0c0c0'],['兔','棕',4,'#d0c0a0'],['蝙蝠','—',1,'#4a4a50'] ];
+CUR='mobs';
+mount(function(L,Y){
+  var cells=B.map(function(b){ return [b[3], b[2], b[0]+' · 变体 '+b[1]+' · 库存 '+b[2]]; });
+  var title='生物 '+B.length+' 种 · 共 '+(function(){var s=0;B.forEach(function(b){s+=b[2];});return s;})()+' · 左键格 = 取出 ×1';
+  return slotBody(L,Y,title,cells);
+},'inv');
+</script>
+</body>
+</html>

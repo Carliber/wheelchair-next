@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>轮椅Mod 终端 · 原型</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<div class="idx" id="idx" style="top:18px"></div>
+<script src="common.js"></script>
+<script>
+var L=[['storage','存储','合成 / 拆解'],['ench','附魔','附魔库'],['farm','农场','虚拟农场'],['ranch','牧场','虚拟牧场'],['spawner','刷怪塔','虚拟刷怪塔'],
+       ['energy','能源','RF / EU 标记'],['accel','加速','区域 / 生物'],['mobs','生物','生物库'],['staff','手杖','五态'],['settings','设置','视图 / 旅途 / 自动']];
+var h='';
+L.forEach(function(x,i){ h+='<a href="'+x[0]+'.html?'+Q+'" style="top:'+px(i*20)+'px">'+x[1]+'<span>'+x[2]+'</span></a>'; });
+h+='<a href="preview.html?'+Q+'" style="top:'+px(L.length*20)+'px">不同画布预览<span>小 240 / 中 360 / 大 540</span></a>';
+document.getElementById('idx').innerHTML=h;
+</script>
+</body>
+</html>

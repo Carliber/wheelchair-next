@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>轮椅Mod 终端 · 存储 v30 (画布构图)</title>
+<link rel="stylesheet" href="common.css">
+<style>
+body { width:auto; min-width:0; }
+#cap, #cap2 { position:static; }
+#bar { position:relative; margin:8px auto 0; height:20px; }
+#scr { position:relative; margin:8px auto 0; background:#1a1a1a; border:1px solid #555; }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="scr"></div>
+<div class="cap" id="cap"></div>
+<div class="cap" id="cap2">左上切换器 ‹页名›=点击翻相邻页 / 点页名=回存储 · 左键=取一组 · Shift+左键=存入 · 滚轮=滚动 · 排序/类型/NBT 钮=点击循环 · ▲钮=排序反向 · 合成面板 Shift=批量 · ‹ ›=同输入多配方 · 拆解面板 ‹ ›=循环变体 / Shift=全收</div>
+<script src="sim.js"></script>
+<script>
+// ---- 存储页 v30: 无外窗, 画布即界面。四岛构图, 全部坐标由 layout()/ymap() 从画布推导 ----
+// [页面切换器] 画布锚定 y+2 | [网格面板 左] 工具行+槽阵 | [合成面板 右上] 3×3+箭头+结果+配方导航 | [拆解面板 右下] | [背包面板 左下]
+// 面板壳 = 原版: 1px #030303 外框 + 2px bevel(#fff/#555) + #c6c6c6 面
+function panel(x,y,w,h,title){
+  var s='<div class="win" style="'+abs(x,y,w,h)+'border:'+px(1)+'px solid #030303">'+
+    div(1,1,w-2,2,'','background:#fff')+div(1,1,2,h-2,'','background:#fff')+
+    div(1,h-3,w-2,2,'','background:#555')+div(w-3,1,2,h-2,'','background:#555');
+  if(title) s+=txt(7,5,title);
+  return s+'</div>';
+}
+// ---- 工具行点击循环 (AE2 附属式单钮循环, 不做一排枚举钮; 枚举名=GuiStoragePage SORTS/TYPE_NAMES/NBT_NAMES) ----
+// 窄画布放不下 类型/NBT 两钮时合并为单个 筛选:全部 (全部→物品→其他→无NBT→有NBT 线性循环), 功能不丢
+var CYC={ sort:['名称','数量','类型','创造'], dir:['▲','▼'],
+          type:['类型:全部','类型:物品','类型:其他'],
+          nbt:['NBT:全部','NBT:无NBT','NBT:有NBT'],
+          filt:['筛选:全部','筛选:物品','筛选:其他','筛选:无NBT','筛选:有NBT'] };
+function cyc(el,kind){ var a=CYC[kind], i=a.indexOf(el.textContent); el.textContent=a[(i+1)%a.length]; }
+function pg(L,Y){
+  var h='', i, x;
+  // 页面切换器 (画布锚定 y+2, 构图水平居中): ‹› 翻相邻页, 点页名回存储; 不做一排页签钮
+  h+=navPager(L.x+Math.floor((L.winW-62)/2));
+  // ---- 网格面板 (全宽, 主角): 工具行(点击循环钮) + 槽阵 ----
+  h+=panel(Y.gx,Y.gy,Y.gw,Y.gh,'');
+  var RB=[['名称',26,'sort'],['▲',10,'dir'],['类型:全部',44,'type'],['NBT:全部',44,'nbt']], rw=0, k;
+  for(k=0;k<RB.length;k++) rw+=RB[k][1]+2;
+  var searchW=Y.gw-14-7-rw;
+  if(searchW<60){ RB=[RB[0],RB[1],['筛选:全部',48,'filt']]; rw=RB[0][1]+2+RB[1][1]+2+50; searchW=Y.gw-14-7-rw; }
+  h+='<input class="txt" style="'+abs(Y.gx+7,Y.toolY,searchW,LO.TOOL_H)+'line-height:'+px(LO.TOOL_H-2)+'px" placeholder="搜索…">';
+  x=Y.gx+Y.gw-7;
+  for(k=RB.length-1;k>=0;k--){ x-=RB[k][1]; h+=btn(x,Y.toolY,RB[k][1],LO.TOOL_H,RB[k][0],'','cyc(this,\''+RB[k][2]+'\')'); x-=2; }
+  h+=slots(Y.gx+7,Y.gridY,L.cols*L.rows,L.cols);
+  h+=vbar(Y.gx+Y.gw-12,Y.gridY-1,(L.rows-1)*18+16,0.3);
+  // ---- 背包面板 (底行居中, 容器 10..45 真实槽); 槽组垂直居中: 上 4px 下 4px 对称 ----
+  var iw=Y.invW||176;
+  h+=panel(Y.ix,Y.iy,iw,90,'');
+  h+=slots(Y.ix+Math.floor((iw-162)/2)+1,Y.iy+8,27)+slots(Y.ix+Math.floor((iw-162)/2)+1,Y.iy+66,9);
+  // ---- 合成面板 (右上, 永驻): 3×3 → 箭头 → 结果 + 配方导航 ----
+  h+=panel(Y.cx,Y.cy,118,94,'合成');
+  h+=slots(Y.cx+7,Y.cy+17,9,3)+arrow(Y.cx+63,Y.cy+36)+slot(Y.cx+91,Y.cy+36);
+  h+=btn(Y.cx+7,Y.cy+77,12,10,'‹')+btn(Y.cx+99,Y.cy+77,12,10,'›')+txt(Y.cx+19,Y.cy+78,'配方 1/2','width:'+px(80)+'px;text-align:center;color:#555555');
+  // ---- 拆解面板: 合成面板的框级精确镜像 (合成九宫格框 6..60 ↔ 拆解 58..112, 结果框 90..106 ↔ 输入 12..28, 箭头 63..87 ↔ 31..55) + 变体导航 ‹1/2› ----
+  h+=panel(Y.dx,Y.dy,118,94,'拆解');
+  h+=txt(Y.dx+64,Y.dy+5,'Shift=全收','color:#555555');
+  h+=slots(Y.dx+59,Y.dy+17,9,3)+arrow(Y.dx+31,Y.dy+36)+slot(Y.dx+13,Y.dy+36);
+  h+=btn(Y.dx+7,Y.dy+77,12,10,'‹')+btn(Y.dx+99,Y.dy+77,12,10,'›')+txt(Y.dx+19,Y.dy+78,'变体 1/2','width:'+px(80)+'px;text-align:center;color:#555555');
+  return h;
+}
+mount(pg);
+</script>
+</body>
+</html>

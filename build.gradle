@@ -36,6 +36,12 @@ dependencies {
     compile files('libs/unimixins-all-1.7.10-0.2.1.jar')
     // ported InfiniStack compat layer, precompiled (tools/build-compat)
     compile files('libs/wheelchair-compat.jar')
+    // minimal unit tests (offline: resolved from ~/.m2 via mavenLocal)
+    testCompile 'junit:junit:4.12'
+}
+
+repositories {
+    mavenLocal()
 }
 
 // merge the embedded libs into the mod jar

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>轮椅Mod 终端 · 手杖</title>
+<link rel="stylesheet" href="common.css">
+<style>
+body { width:auto; min-width:0; }
+#cap, #cap2 { position:static; }
+#bar { position:relative; margin:8px auto 0; height:20px; }
+#scr { position:relative; margin:8px auto 0; background:#1a1a1a; border:1px solid #555; }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="scr"></div>
+<div class="cap" id="cap"></div>
+<div class="cap" id="cap2">Shift+右键任意处循环五态 · 全局生效 · 当前态=平灰选中</div>
+<script src="sim.js"></script>
+<script>
+var T=[ ['普通','六形状 · 挖法三档',1],['连锁挖矿','相邻连通同类',0],['设置电力','右键机器标记',0],['整地','上方清空 下方填土',0],['加速','方块=区域 生物=单体',0] ];
+CUR='staff';
+mount(function(L,Y){
+  var rows=T.map(function(t,i){ return row(i, t[2]?'#c6c6c6':0, t[0], t[1], [R(t[2]?'当前':'选择',22,t[2]?'sel':'')]); });
+  return setBody(L,Y,'手杖五态 · 全局生效 · Shift+右键切换', rows);
+},'set',{rows:5});
+</script>
+</body>
+</html>

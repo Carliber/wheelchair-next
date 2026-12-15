@@ -127,7 +127,8 @@ public class ContainerStoragePage extends Container {
             craftIndex = 0;
             java.util.List rl = net.minecraft.item.crafting.CraftingManager
                     .getInstance().getRecipeList();
-            for (Object o : rl) {
+            java.util.List cand = candidateRecipes(rl);
+            for (Object o : cand) {
                 net.minecraft.item.crafting.IRecipe r = (net.minecraft.item.crafting.IRecipe) o;
                 net.minecraft.item.ItemStack res;
                 try {
@@ -145,6 +146,103 @@ public class ContainerStoragePage extends Container {
             }
             this.craftResult.setInventorySlotContents(0,
                     craftMatches.isEmpty() ? null : craftMatches.get(0));
+        }
+    }
+
+    // ---- recipe candidate index (modpack recipe lists are huge; no full scan per change) ----
+    private static java.util.Map<net.minecraft.item.Item, java.util.List<net.minecraft.item.crafting.IRecipe>> RECIPE_INDEX;
+    private static java.util.List<net.minecraft.item.crafting.IRecipe> RECIPE_ALWAYS;
+    private static int indexedRecipeCount = -1;
+
+    /** recipes that could match the current matrix: only buckets of the items present */
+    private java.util.List candidateRecipes(java.util.List rl) {
+        if (RECIPE_INDEX == null || indexedRecipeCount != rl.size()) buildRecipeIndex(rl);
+        java.util.LinkedHashSet<net.minecraft.item.crafting.IRecipe> cand =
+                new java.util.LinkedHashSet<net.minecraft.item.crafting.IRecipe>(RECIPE_ALWAYS);
+        for (int i = 0; i < craftMatrix.getSizeInventory(); i++) {
+            net.minecraft.item.ItemStack s = craftMatrix.getStackInSlot(i);
+            if (s == null || s.getItem() == null) continue;
+            java.util.List<net.minecraft.item.crafting.IRecipe> b = RECIPE_INDEX.get(s.getItem());
+            if (b != null) cand.addAll(b);
+        }
+        return new java.util.ArrayList<net.minecraft.item.crafting.IRecipe>(cand);
+    }
+
+    private static synchronized void buildRecipeIndex(java.util.List rl) {
+        java.util.Map<net.minecraft.item.Item, java.util.List<net.minecraft.item.crafting.IRecipe>> idx =
+                new java.util.HashMap<net.minecraft.item.Item, java.util.List<net.minecraft.item.crafting.IRecipe>>();
+        java.util.List<net.minecraft.item.crafting.IRecipe> always =
+                new java.util.ArrayList<net.minecraft.item.crafting.IRecipe>();
+        for (Object o : rl) {
+            net.minecraft.item.crafting.IRecipe r = (net.minecraft.item.crafting.IRecipe) o;
+            java.util.Set<net.minecraft.item.Item> probe = probeItems(r);
+            if (probe == null || probe.isEmpty()) {
+                always.add(r);
+                continue;
+            }
+            for (net.minecraft.item.Item it : probe) {
+                java.util.List<net.minecraft.item.crafting.IRecipe> b = idx.get(it);
+                if (b == null) {
+                    b = new java.util.ArrayList<net.minecraft.item.crafting.IRecipe>();
+                    idx.put(it, b);
+                }
+                b.add(r);
+            }
+        }
+        RECIPE_INDEX = idx;
+        RECIPE_ALWAYS = always;
+        indexedRecipeCount = rl.size();
+    }
+
+    /** items a recipe consumes; null = unknown recipe shape (always scanned) */
+    private static java.util.Set<net.minecraft.item.Item> probeItems(net.minecraft.item.crafting.IRecipe r) {
+        java.util.LinkedHashSet<net.minecraft.item.Item> out = new java.util.LinkedHashSet<net.minecraft.item.Item>();
+        try {
+            if (r instanceof net.minecraft.item.crafting.ShapedRecipes) {
+                addProbeStacks(out, ((net.minecraft.item.crafting.ShapedRecipes) r).recipeItems);
+            } else if (r instanceof net.minecraft.item.crafting.ShapelessRecipes) {
+                java.util.List l = ((net.minecraft.item.crafting.ShapelessRecipes) r).recipeItems;
+                for (Object o : l) {
+                    if (o instanceof net.minecraft.item.ItemStack) addProbeStack(out, (net.minecraft.item.ItemStack) o);
+                }
+            } else if (r instanceof net.minecraftforge.oredict.ShapedOreRecipe) {
+                addProbeInputs(out, ((net.minecraftforge.oredict.ShapedOreRecipe) r).getInput());
+            } else if (r instanceof net.minecraftforge.oredict.ShapelessOreRecipe) {
+                addProbeInputs(out, ((net.minecraftforge.oredict.ShapelessOreRecipe) r).getInput().toArray());
+            } else {
+                return null; // custom mod recipe: unknown ingredients
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+        return out;
+    }
+
+    private static void addProbeStacks(java.util.Set<net.minecraft.item.Item> out, net.minecraft.item.ItemStack[] arr) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length; i++) addProbeStack(out, arr[i]);
+    }
+
+    private static void addProbeStack(java.util.Set<net.minecraft.item.Item> out, net.minecraft.item.ItemStack s) {
+        if (s != null && s.getItem() != null) out.add(s.getItem());
+    }
+
+    private static void addProbeInputs(java.util.Set<net.minecraft.item.Item> out, Object[] input) {
+        if (input == null) return;
+        for (int i = 0; i < input.length; i++) {
+            Object o = input[i];
+            if (o instanceof net.minecraft.item.ItemStack) {
+                addProbeStack(out, (net.minecraft.item.ItemStack) o);
+            } else if (o instanceof java.util.Collection) {
+                for (Object e : (java.util.Collection) o) {
+                    if (e instanceof net.minecraft.item.ItemStack) addProbeStack(out, (net.minecraft.item.ItemStack) e);
+                }
+            } else if (o instanceof String) {
+                java.util.List ores = net.minecraftforge.oredict.OreDictionary.getOres((String) o);
+                for (Object e : ores) {
+                    if (e instanceof net.minecraft.item.ItemStack) addProbeStack(out, (net.minecraft.item.ItemStack) e);
+                }
+            }
         }
     }
 
@@ -305,6 +403,20 @@ public class ContainerStoragePage extends Container {
         relayoutDecon();
     }
 
+    /** take back the partial-batch overflow placed into the player inventory */
+    private static void removeFromInventory(EntityPlayer p, ItemStack proto, long amount) {
+        for (int i = 0; i < p.inventory.mainInventory.length && amount > 0; i++) {
+            ItemStack s = p.inventory.mainInventory[i];
+            if (s == null || !s.isItemEqual(proto)) continue;
+            if (s.hasTagCompound() != proto.hasTagCompound()
+                    || (s.hasTagCompound() && !s.getTagCompound().equals(proto.getTagCompound()))) continue;
+            int take = (int) Math.min(amount, s.stackSize);
+            s.stackSize -= take;
+            amount -= take;
+            if (s.stackSize <= 0) p.inventory.mainInventory[i] = null;
+        }
+    }
+
     /** move a stack into the player inv (hotbar last, like vanilla) */
     private boolean giveToPlayer(EntityPlayer player, ItemStack stack) {
         if (stack.stackSize <= 0) return true;
@@ -409,6 +521,8 @@ public class ContainerStoragePage extends Container {
             }
             if (placed <= 0) return null;
             int batches = (int) (placed / result.stackSize); // only WHOLE recipes count
+            long excess = placed - (long) batches * result.stackSize;
+            if (excess > 0) removeFromInventory(player, result, excess); // partial batch: take back the extra
             for (int i = 0; i < craftMatrix.getSizeInventory(); i++) {
                 ItemStack m = craftMatrix.getStackInSlot(i);
                 if (m != null) craftMatrix.decrStackSize(i, batches);

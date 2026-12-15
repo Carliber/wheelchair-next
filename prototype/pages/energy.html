@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>轮椅Mod 终端 · 能源</title>
+<link rel="stylesheet" href="common.css">
+<style>
+body { width:auto; min-width:0; }
+#cap, #cap2 { position:static; }
+#bar { position:relative; margin:8px auto 0; height:20px; }
+#scr { position:relative; margin:8px auto 0; background:#1a1a1a; border:1px solid #555; }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="scr"></div>
+<div class="cap" id="cap"></div>
+<div class="cap" id="cap2">手杖(设置电力)右键机器 = 标记 · 再点翻转 存⇄取 · 三击取消 · 灰点 = 孤立待机 红 = 正在传输</div>
+<script src="sim.js"></script>
+<script>
+var E=[ ['火力发电机','RF','(128,64,-35)','0/t',1],['电炉','EU','(12,70,88)','512/t',0],['MFE','EU','(0,70,88)','128/t',0],['MFSU','EU','(0,70,88)','2048/t',0],['地热发电机','EU','(33,64,-90)','0/t',1],['风力动能发生机','EU','(40,64,-90)','0/t',1],['充电台','EU','(12,70,88)','64/t',0],['物质生成器','EU','(15,70,88)','4096/t',0] ];
+CUR='energy';
+mount(function(L,Y){
+  var rows=E.map(function(m,i){ return rowS(i, m[4]?'#c6c6c6':'#ff5555', m[0]+' <span class="dim">['+m[1]+']</span> '+m[2]+' · <span class="hot">'+m[3]+'</span>', [R('X',12)]); });
+  return listBody(L,Y,'电量 <span class="g">19.2M RF</span> · 标记 '+E.length, rows);
+},'list');
+</script>
+</body>
+</html>

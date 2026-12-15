@@ -34,6 +34,12 @@ public class StorageData extends WorldSavedData {
     public static final String NAME = "wheelchair_storage";
     private static final int MAX_TYPES = 100000;
 
+    /** infinite sentinel: count at this value never drains (withdraw/takeRes hand
+     *  out freely) and further deposits saturate back onto it via the overflow
+     *  guard in deposit(). Reached by the water/stone rules below, or by an
+     *  (unreachable in practice) plain overflow. */
+    public static final long INF = Long.MAX_VALUE;
+
     /** configurable limits (set from wheelchair.cfg in preInit) */
     public static int MAX_PROTO_BYTES = 4 * 1024;
     public static long PROTO_BUDGET_BYTES = 1024 * 1024;
@@ -56,7 +62,10 @@ public class StorageData extends WorldSavedData {
     public StorageData(String name) { super(name); }
 
     public static StorageData get(World world) {
-        // perWorldStorage: per-dimension MapStorage (1.7.10 field; loadData = 1.7.10 getOrLoadData)
+        // perWorldStorage is PER-DIMENSION (WorldSpecificSaveHandler: <dim>/data): always
+        // route to the overworld copy so one storage serves the whole save
+        net.minecraft.world.World w0 = net.minecraftforge.common.DimensionManager.getWorld(0);
+        if (w0 != null) world = w0;
         StorageData d = (StorageData) world.perWorldStorage.loadData(StorageData.class, NAME);
         if (d == null) {
             d = new StorageData();
@@ -165,6 +174,8 @@ public class StorageData extends WorldSavedData {
         long have = countRes(uid);
         long take = Math.min(have, Math.max(0, amount));
         if (take <= 0) return 0;
+        // INF: the resource never drains (see StorageData.INF).
+        if (have == INF) return take;
         // journey mode: hand the resource out WITHOUT draining the stored count.
         // Covers every withdrawal path (ModCompat.withdrawInto containers, ench
         // point spend, /wheelchair giveres -uid) because they all go through here.
@@ -196,13 +207,38 @@ public class StorageData extends WorldSavedData {
             return "\u5b58\u50a8\u7269\u54c1\u79cd\u7c7b\u5df2\u8fbe\u4e0a\u9650";
         }
         long v = count(uid) + stack.stackSize;
-        if (v < 0) v = Long.MAX_VALUE; // overflow guard
+        if (v < 0) v = INF; // overflow guard: saturates onto the INF sentinel
         counts.put(uid, Long.valueOf(v));
         if (stack.hasTagCompound() && protoStore != null && !protoStore.has(uid)) {
             protoStore.put(uid, stack, Math.max(0, size)); // size measured once above
         }
+        applyInfiniteRules();
         markDirty();
         return null;
+    }
+
+    /** water/stone infinity rules (2026-12-04 拍板):
+     *  R1  >= 2 water buckets stored        -> water bucket uid = INF
+     *  R2  water bucket INF + >= 1 lava    -> stone + cobblestone = INF
+     *  R3 (牧场落地时接) 设施有牛 -> milk INF
+     *  Runs on every deposit: O(1) constant checks. */
+    private void applyInfiniteRules() {
+        if (net.minecraft.init.Items.water_bucket == null) return; // registry not initialised (unit-test env)
+        String water = uidOf(new net.minecraft.item.ItemStack(net.minecraft.init.Items.water_bucket));
+        Long w = counts.get(water);
+        if (w == null) return;
+        if (w.longValue() == INF) {
+            String lava = uidOf(new net.minecraft.item.ItemStack(net.minecraft.init.Items.lava_bucket));
+            Long l = counts.get(lava);
+            if (l != null && l.longValue() >= 1) {
+                counts.put(uidOf(new net.minecraft.item.ItemStack(
+                        net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.stone))), Long.valueOf(INF));
+                counts.put(uidOf(new net.minecraft.item.ItemStack(
+                        net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.cobblestone))), Long.valueOf(INF));
+            }
+        } else if (w.longValue() >= 2) {
+            counts.put(water, Long.valueOf(INF));
+        }
     }
 
     /** withdraw up to amount; returns the withdrawn count */
@@ -210,6 +246,8 @@ public class StorageData extends WorldSavedData {
         long have = count(uid);
         long take = Math.min(have, Math.max(0, amount));
         if (take <= 0) return 0;
+        // INF: the stack never drains (see StorageData.INF).
+        if (have == INF) return take;
         // journey mode: hand items out WITHOUT draining the stored count. NBT /
         // enchanted items carry the '~' hash in their uid (see uidOf) and stay
         // drained unless their own switch journeyKeepNbt is on as well.
@@ -265,8 +303,10 @@ public class StorageData extends WorldSavedData {
                     ItemStack p = ItemStack.loadItemStackFromNBT(e.getCompoundTag("p"));
                     if (p != null) legacyProtos.put(uid, p);
                 }
-            } catch (Throwable ignored) {
-                // one bad entry must not kill the counts file
+            } catch (Throwable t) {
+                // one bad entry must not kill the counts file — but say so
+                cpw.mods.fml.common.FMLLog.warning("[wheelchair] storage entry #%s dropped: %s",
+                        new Object[]{Integer.valueOf(i), String.valueOf(t)});
             }
         }
         NBTTagList res = nbt.getTagList("res", 10);
@@ -276,7 +316,10 @@ public class StorageData extends WorldSavedData {
                 String uid = e.getString("u");
                 long c = e.getLong("c");
                 if (c > 0) resources.put(uid, Long.valueOf(c));
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                cpw.mods.fml.common.FMLLog.warning("[wheelchair] resource entry #%s dropped: %s",
+                        new Object[]{Integer.valueOf(i), String.valueOf(t)});
+            }
         }
         // 2026-10-20 单一 RF 账本: 老 eu 存量 ×4 并入 rf (公约 1EU=4RF), eu 键删除.
         // 幂等: 并入后 eu 键不再存在, 重读不重复加.

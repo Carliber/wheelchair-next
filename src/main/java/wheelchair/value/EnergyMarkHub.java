@@ -224,14 +224,16 @@ public final class EnergyMarkHub extends WorldSavedData {
         }
         if (te instanceof ic2.api.energy.tile.IEnergySink) {
             ic2.api.energy.tile.IEnergySink sink = (ic2.api.energy.tile.IEnergySink) te;
-            // ramp is RF ledger units; EU budget = /4, voltage = amount given
-            // (never more than an already-proven-safe value — no explosions)
+            // ramp is RF ledger units; EU budget = /4; voltage is clamped LV-safe (32 EU)
             long rfAvail = pool.countRes("rf");
             double euCap = Math.min(m.ramp, rfAvail) / (double) wheelchair.WheelchairMod.euToRf;
             double demanded = sink.getDemandedEnergy();
             double give = Math.min(euCap, demanded);
             if (give > 0) {
-                double left = sink.injectEnergy(ForgeDirection.UNKNOWN, give, give);
+                // amount and voltage are decoupled: feeding give as voltage exceeds the
+                // sink tier once the ramp grows and would explode the machine
+                double voltage = Math.min(give, 32.0D);
+                double left = sink.injectEnergy(ForgeDirection.UNKNOWN, give, voltage);
                 double acc = give - left;
                 if (acc > 0) {
                     moved = (long) (acc * wheelchair.WheelchairMod.euToRf);

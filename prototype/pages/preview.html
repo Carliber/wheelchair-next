@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>轮椅Mod 终端 · 画布预览</title>
+<style>
+/* 独立工具页 (非游戏 UI): 分辨率 × 缩放矩阵启动器, 全部链到新框架 storage 页 */
+body { background:#2c2c2c; color:#e0e0e0; font-family:"Courier New",monospace; margin:0; padding:24px; }
+h1 { font-size:16px; font-weight:normal; color:#aaa; }
+table { border-collapse:collapse; }
+th, td { border:1px solid #555; padding:6px 10px; font-size:13px; text-align:left; }
+th { color:#909090; font-weight:normal; background:#262626; }
+td a { color:#e0e0e0; text-decoration:none; }
+td a:hover { color:#ffffa0; }
+.note { color:#909090; font-size:13px; line-height:1.6; margin-top:14px; }
+</style>
+</head>
+<body>
+<h1>分辨率 × GUI 缩放 → 存储页预览 (点击在新标签打开)</h1>
+<table id="m"></table>
+<div class="note">
+  854×480 = 1.7.10 启动器默认窗 · 自动档 factor 循环受 320×240 下限卡档, 小窗高档顶不上去<br>
+  Unicode = 中文语言或「强制 Unicode 字体」: 奇数档(≠1)强制 -1 → 中文客户端手设「大(3)」实跑 2 档<br>
+  行/列上限 12/15 为放宽提案 (现源码 clamp 3..10 / 9 列固定), 待拍板
+</div>
+<script>
+var RES=[[854,480],[1280,720],[1366,768],[1600,900],[1920,1080],[2560,1440],[3840,2160]];
+var GS=[['自动',0],['小 1',1],['中 2',2],['大 3',3]];
+function canvasOf(w,h,gs){ var f=1,k=gs===0?1000:gs;
+  while(f<k && Math.floor(w/(f+1))>=320 && Math.floor(h/(f+1))>=240) f++;
+  if(f%2!==0 && f!==1) f-=1;   // 中文客户端 (uni=1)
+  return [Math.ceil(w/f), Math.ceil(h/f), f];
+}
+var h='<tr><th>窗口分辨率</th>'+GS.map(function(g){ return '<th>'+g[0]+'</th>'; }).join('')+'</tr>';
+RES.forEach(function(r){
+  h+='<tr><td>'+r[0]+'×'+r[1]+'</td>';
+  GS.forEach(function(g){ var c=canvasOf(r[0],r[1],g[1]);
+    h+='<td><a href="storage.html?res='+r[0]+'x'+r[1]+'&gs='+g[1]+'&uni=1&z=2" target="_blank">'+c[0]+'×'+c[1]+'</a></td>';
+  });
+  h+='</tr>';
+});
+document.getElementById('m').innerHTML=h;
+</script>
+</body>
+</html>

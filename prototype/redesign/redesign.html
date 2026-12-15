@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>轮椅终端 · GUI 重设计原型</title>
+<style>
+:root{
+  --bg:#080b0f; --panel:#121a23; --panel2:#18222d; --sunken:#0b1118;
+  --line:#27323f; --line2:#354352;
+  --text:#dce5ef; --muted:#8b9aad; --dim:#5f6f82;
+  --amber:#e8b155; --amber-hi:#ffd07a; --amber-ink:#1b1305;
+  --cyan:#65c7d8; --ok:#7fd08a; --red:#f06a6a;
+  --mono:"SFMono-Regular",ui-monospace,"Courier New",monospace;
+  --sans:system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+}
+*{box-sizing:border-box}
+html{font-size:clamp(12px, calc(.35vw + .35vh + 8px), 15px);}
+body{margin:0; min-height:100vh; background:
+  radial-gradient(80rem 40rem at 50% -10%, #16202b 0%, transparent 60%),
+  radial-gradient(60rem 30rem at 100% 100%, #141c14 0%, transparent 55%),
+  var(--bg);
+  color:var(--text); font-family:var(--sans); display:flex; flex-direction:column; align-items:center; padding:1.1rem 0 2rem;}
+button{font-family:inherit}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:#0a0f15}
+::-webkit-scrollbar-thumb{background:#2c3846;border:1px solid #0a0f15}
+::-webkit-scrollbar-thumb:hover{background:#3f5064}
+
+/* ── 终端外壳 ─────────────────────────────── */
+.stage{position:relative; width:min(78rem,96vw); height:min(47rem,86vh); min-height:35rem;
+  display:grid; grid-template-columns:10.2rem minmax(0,1fr);
+  background:#0d131a; border:1px solid #3a4857; box-shadow:0 0 0 1px #05070a, 0 18px 60px rgba(0,0,0,.65); overflow:hidden;}
+.rail{background:linear-gradient(#0c1117,#090d12); border-right:1px solid #1e2833; display:flex; flex-direction:column; padding:.55rem .45rem; gap:.16rem; min-height:0;}
+.brand{display:flex; align-items:center; gap:.45rem; padding:.3rem .3rem .65rem; border-bottom:1px solid #1b2530; margin-bottom:.35rem;}
+.brand .logo{width:2.05rem; height:2.05rem; display:grid; place-items:center; background:linear-gradient(var(--amber-hi),var(--amber)); color:var(--amber-ink); font-size:1.35rem; border:1px solid #7a5a1d; box-shadow:inset 1px 1px 0 rgba(255,255,255,.45), inset -1px -1px 0 rgba(0,0,0,.25);}
+.brand b{display:block; font-size:.86rem; line-height:1.1}
+.brand small{display:block; font-size:.55rem; color:var(--dim); font-family:var(--mono); margin-top:.15rem; letter-spacing:.04em}
+.nav{display:flex; align-items:center; gap:.5rem; width:100%; padding:.46rem .45rem; background:none; border:1px solid transparent; color:var(--muted); cursor:pointer; text-align:left; position:relative;}
+.nav:hover{background:#121a23; color:var(--text);}
+.nav.on{background:linear-gradient(90deg, rgba(232,177,85,.16), rgba(232,177,85,.02)); border-color:#3d3423; color:var(--amber); box-shadow:inset 2px 0 0 var(--amber);}
+.nav .ni{width:1.35rem; text-align:center; font-size:1rem; line-height:1; flex:none}
+.nav .nt{flex:1; min-width:0}
+.nav .nt b{display:block; font-size:.82rem; font-weight:600; line-height:1.2}
+.nav .nt small{display:block; font-size:.58rem; color:var(--dim); margin-top:.12rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.nav.on .nt small{color:#b79a69}
+.nav .nbadge{font-family:var(--mono); font-size:.58rem; background:var(--amber); color:var(--amber-ink); padding:.05rem .28rem; font-weight:700}
+.rail-foot{margin-top:auto; padding:.5rem .3rem .1rem; border-top:1px solid #1b2530; font-size:.58rem; color:var(--dim); line-height:1.6}
+.rail-foot b{color:var(--muted); font-weight:400}
+.rail-foot .ok{color:var(--ok)}
+.kbd{font-family:var(--mono); font-size:.6rem; background:#0b1118; border:1px solid #3a4857; padding:.05rem .3rem; color:var(--muted); white-space:nowrap}
+
+.main{display:flex; flex-direction:column; min-width:0; min-height:0; background:linear-gradient(180deg,#121a23,#0d131a);}
+.topbar{display:flex; align-items:center; gap:.9rem; padding:.6rem .9rem; border-bottom:1px solid var(--line); background:linear-gradient(#18222d,#121a23); flex:none}
+.title{min-width:0}
+.title h1{margin:0; font-size:1.12rem; font-weight:700; letter-spacing:.02em; line-height:1.15}
+.title p{margin:.12rem 0 0; font-size:.65rem; color:var(--muted)}
+.topstats{margin-left:auto; display:flex; gap:.35rem; flex-wrap:wrap; justify-content:flex-end}
+.stat{display:flex; align-items:baseline; gap:.3rem; background:#0c1219; border:1px solid #253140; padding:.22rem .45rem; font-size:.62rem; color:var(--muted); white-space:nowrap}
+.stat b{color:var(--text); font-family:var(--mono); font-weight:600; font-size:.68rem}
+.stat.amber b{color:var(--amber)}
+.closebtn{flex:none; width:1.8rem; height:1.8rem; background:#171f28; border:1px solid #344250; color:var(--muted); cursor:pointer; font-size:.85rem; line-height:1}
+.closebtn:hover{color:#fff; border-color:#7a4a4a; background:#2a1c1e}
+
+.page{flex:1; min-height:0; overflow:auto; padding:.7rem .85rem; display:flex; flex-direction:column; gap:.55rem;}
+.hints{flex:none; border-top:1px solid var(--line); padding:.34rem .85rem; font-size:.62rem; color:var(--dim); display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; background:#0b1016; min-height:1.65rem}
+.hints .spacer{flex:1}
+.toast{position:absolute; left:50%; bottom:2.6rem; transform:translate(-50%,.4rem); background:#0a1017; border:1px solid var(--amber); color:var(--amber-hi); font-size:.7rem; padding:.38rem .75rem; opacity:0; pointer-events:none; transition:.16s; z-index:20; box-shadow:0 6px 20px rgba(0,0,0,.5); max-width:80%}
+.toast.show{opacity:1; transform:translate(-50%,0)}
+
+/* ── 通用部件 ─────────────────────────────── */
+.btn{display:inline-flex; align-items:center; justify-content:center; gap:.28rem; font-size:.68rem; color:var(--text);
+  background:linear-gradient(#28333f,#1d2630); border:1px solid #3c4a5a;
+  box-shadow:inset 1px 1px 0 rgba(255,255,255,.07), inset -1px -1px 0 rgba(0,0,0,.35);
+  padding:.3rem .58rem; cursor:pointer; white-space:nowrap; line-height:1.2}
+.btn:hover{background:linear-gradient(#334252,#24303d); border-color:#5a6c80}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:linear-gradient(#f2c06a,#d99b38); border-color:#7c5c1e; color:var(--amber-ink); font-weight:700}
+.btn.primary:hover{background:linear-gradient(#ffd384,#e7a948)}
+.btn.ghost{background:transparent; border-color:#2d3947; color:var(--muted)}
+.btn.ghost:hover{color:var(--text); border-color:#506275}
+.btn.danger{color:#ffa0a0; border-color:#5b2e2e; background:rgba(240,106,106,.08)}
+.btn.danger:hover{background:rgba(240,106,106,.16); border-color:#8a4444}
+.btn.on{border-color:var(--amber); color:var(--amber); background:rgba(232,177,85,.12)}
+.btn.sm{padding:.18rem .4rem; font-size:.6rem}
+.btn.lg{padding:.48rem .9rem; font-size:.76rem}
+.btn[disabled]{opacity:.35; pointer-events:none}
+.seg{display:inline-flex; background:#0a1016; border:1px solid #2c3947; padding:2px; gap:2px; flex-wrap:wrap}
+.seg button{font-family:inherit; font-size:.65rem; color:var(--muted); background:transparent; border:1px solid transparent; padding:.26rem .55rem; cursor:pointer; display:inline-flex; align-items:center; gap:.3rem}
+.seg button:hover{color:var(--text); background:#131c26}
+.seg button.on{color:var(--amber); background:#1e2833; border-color:#4b3d27}
+.seg button .n{font-family:var(--mono); font-size:.56rem; color:var(--dim)}
+.seg button.on .n{color:var(--amber)}
+.inp{background:#080c11; border:1px solid #2c3947; color:var(--text); font-family:inherit; font-size:.7rem; padding:.3rem .45rem; outline:none; min-width:0}
+.inp:focus{border-color:var(--amber)}
+.inp::placeholder{color:var(--dim)}
+.inp.num{width:3.1rem; text-align:center; font-family:var(--mono); color:var(--amber-hi)}
+.tag{display:inline-block; font-size:.56rem; line-height:1.35; padding:.05rem .3rem; border:1px solid #364453; color:var(--muted); background:#111923; vertical-align:middle}
+.tag.amber{color:var(--amber); border-color:#4d3e25; background:rgba(232,177,85,.08)}
+.tag.cyan{color:var(--cyan); border-color:#284a52; background:rgba(101,199,216,.08)}
+.tag.ok{color:var(--ok); border-color:#2b4a33; background:rgba(127,208,138,.08)}
+.tag.red{color:#ff9c9c; border-color:#553030; background:rgba(240,106,106,.09)}
+.panel{background:var(--panel); border:1px solid var(--line); box-shadow:inset 1px 1px 0 rgba(255,255,255,.03), inset -1px -1px 0 rgba(0,0,0,.3); min-width:0}
+.panel-h{display:flex; align-items:center; gap:.5rem; padding:.38rem .55rem; border-bottom:1px solid var(--line); background:#141d27; font-size:.68rem; color:var(--muted); min-height:2rem}
+.panel-h b{color:var(--text); font-weight:600}
+.panel-b{padding:.55rem .6rem}
+.spacer{flex:1}
+.dim{color:var(--dim)}
+.mono{font-family:var(--mono)}
+.grow{flex:1; min-width:0}
+.ok{color:var(--ok)} .red{color:#ff9c9c} .amber{color:var(--amber)} .cyan{color:var(--cyan)}
+.kv{display:flex; justify-content:space-between; gap:.5rem; font-size:.65rem; padding:.2rem 0; color:var(--muted)}
+.kv b{color:var(--text); font-family:var(--mono); font-weight:500}
+.bar{height:.32rem; background:#070b0f; border:1px solid #25303c; overflow:hidden}
+.bar i{display:block; height:100%; background:linear-gradient(90deg,#b9812b,#f0bd63)}
+.bar.cyan i{background:linear-gradient(90deg,#2b7f8c,#79d5e4)}
+.bar.sm{height:.26rem; margin:.25rem 0 .35rem}
+.srow{display:flex; align-items:center; justify-content:space-between; gap:.7rem; padding:.34rem 0; border-bottom:1px dashed #202b37; font-size:.68rem}
+.srow:last-child{border-bottom:none}
+.srow b{display:block; font-weight:600; font-size:.68rem; color:var(--text)}
+.srow small{display:block; color:var(--dim); font-size:.58rem; margin-top:.1rem; line-height:1.4}
+.tg{position:relative; flex:none; width:2.1rem; height:1.1rem; background:#0a1016; border:1px solid #364452; cursor:pointer; padding:0}
+.tg::after{content:""; position:absolute; top:1px; left:1px; width:.82rem; height:calc(100% - 4px); background:#6c7d90; transition:.14s}
+.tg.on{background:rgba(232,177,85,.22); border-color:var(--amber)}
+.tg.on::after{left:calc(100% - .84rem); background:var(--amber)}
+.tg.dis{opacity:.4}
+.stepper{display:inline-flex; align-items:center; gap:.2rem}
+.stepper span{min-width:3.2rem; text-align:center; font-family:var(--mono); font-size:.68rem; color:var(--amber); background:#0b1118; border:1px solid #283441; padding:.16rem .3rem}
+.chip{display:inline-flex; align-items:center; gap:.25rem; font-size:.62rem; color:var(--muted); border:1px solid #2c3947; background:#0d141c; padding:.2rem .42rem; cursor:pointer}
+.chip:hover{color:var(--text); border-color:#4d5e71}
+.chip.on{color:var(--amber); border-color:#5b4826; background:rgba(232,177,85,.1)}
+.chip .v{font-family:var(--mono); color:var(--text); font-size:.64rem}
+.chip.on .v{color:var(--amber-hi)}
+
+/* ── 槽位 / 物品 ───────────────────────────── */
+.slot{position:relative; aspect-ratio:1; width:100%; padding:0; background:#0a0f15; border:1px solid #04070b;
+  box-shadow:inset 1px 1px 0 #05080c, inset -1px -1px 0 #2e3946;
+  display:grid; place-items:center; font-size:1.55rem; line-height:1; cursor:pointer; user-select:none; font-family:inherit}
+.slot:hover{border-color:#6c5a38; box-shadow:inset 0 0 0 1px rgba(232,177,85,.45)}
+.slot.sel{border-color:var(--amber); box-shadow:inset 0 0 0 1px var(--amber), inset 0 0 10px rgba(232,177,85,.22)}
+.slot .cnt{position:absolute; right:.08rem; bottom:.02rem; font-family:var(--mono); font-size:.6rem; color:#fff; text-shadow:1px 1px 0 #000,0 0 3px #000; pointer-events:none; line-height:1}
+.slot .nbt-dot{position:absolute; top:.16rem; right:.16rem; width:.28rem; height:.28rem; background:var(--cyan); box-shadow:0 0 0 1px #04070b}
+.slot.empty{background:#080c11; cursor:default}
+.slot.empty:hover{border-color:#04070b; box-shadow:inset 1px 1px 0 #05080c, inset -1px -1px 0 #2e3946}
+.slot.mini{width:2rem; height:2rem; aspect-ratio:auto; font-size:1.05rem; cursor:default}
+.slot.mini:hover{border-color:#04070b; box-shadow:inset 1px 1px 0 #05080c, inset -1px -1px 0 #2e3946}
+.slot.big{width:3.1rem; height:3.1rem; aspect-ratio:auto; font-size:2.15rem; cursor:default}
+.slot.lg{width:3.3rem; height:3.3rem; aspect-ratio:auto; font-size:2.15rem; cursor:default}
+
+/* ── 仓库 ────────────────────────────────── */
+.toolbar{display:flex; align-items:center; gap:.4rem; flex-wrap:wrap}
+.search{flex:1; min-width:8rem; display:flex; align-items:center; gap:.3rem; background:#080c11; border:1px solid #2c3947; padding:.05rem .45rem}
+.search:focus-within{border-color:var(--amber)}
+.search span{color:var(--dim)}
+.search input{flex:1; background:none; border:none; padding:.3rem 0; min-width:0}
+.resbar{display:flex; align-items:center; gap:.3rem; flex-wrap:wrap}
+.reslbl{font-size:.6rem; color:var(--dim); margin-right:.15rem}
+.res{display:inline-flex; align-items:center; gap:.28rem; border:1px solid #283542; background:#0d141c; padding:.18rem .42rem; cursor:pointer; font-size:.62rem; color:var(--muted)}
+.res:hover{border-color:#4d5e71; color:var(--text)}
+.res.on{border-color:var(--amber); color:var(--text); background:rgba(232,177,85,.08)}
+.res .v{font-family:var(--mono); color:var(--amber-hi); font-size:.64rem}
+.storage-wrap{flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 15rem; gap:.55rem}
+.gridp{display:flex; flex-direction:column; min-height:0; overflow:hidden}
+.gridp .grid{flex:1; min-height:0; overflow:auto; padding:.5rem; display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:.22rem; align-content:start}
+.side{display:flex; flex-direction:column; gap:.5rem; min-height:0; overflow:auto}
+.detail{display:flex; gap:.55rem; flex-wrap:wrap; align-items:flex-start}
+.detail .dslot{width:3rem; height:3rem; aspect-ratio:auto; font-size:1.9rem; flex:none; cursor:default}
+.dname{font-weight:700; font-size:.82rem; line-height:1.2}
+.duid{font-family:var(--mono); font-size:.56rem; color:var(--dim); margin-top:.15rem; word-break:break-all}
+.dcount{font-family:var(--mono); font-size:.82rem; color:var(--amber-hi); margin-top:.2rem}
+.detail .tags{display:flex; gap:.25rem; flex-wrap:wrap; margin-top:.35rem}
+.dbtn{display:flex; gap:.3rem; flex-wrap:wrap; margin-top:.45rem}
+.invdock{display:flex; align-items:center; justify-content:center; gap:1rem; padding:.42rem .6rem; flex:none}
+.invlabel{font-size:.65rem; color:var(--muted); text-align:right; line-height:1.5}
+.invlabel b{display:block; color:var(--text); font-size:.72rem}
+.invgrid{display:flex; flex-direction:column; gap:.22rem}
+.invrows{display:grid; grid-template-columns:repeat(9,2rem); gap:.16rem}
+.empty0{min-height:1px}
+
+/* ── 工坊 ────────────────────────────────── */
+.wbar{display:flex; align-items:center; gap:.6rem; flex-wrap:wrap}
+.work-grid{flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 15rem; gap:.55rem; align-content:stretch}
+.work-grid.top{flex:none; align-content:start}
+.work-grid > .panel{display:flex; flex-direction:column; min-height:0}
+.craft-main{flex:1; display:flex; align-items:center; justify-content:center; gap:1.3rem; padding:1.1rem .8rem}
+.cgrid{display:grid; grid-template-columns:repeat(3,2.55rem); gap:.24rem}
+.bigarrow{font-size:1.8rem; color:var(--amber); text-shadow:0 0 12px rgba(232,177,85,.35); user-select:none}
+.resultcell{display:flex; flex-direction:column; align-items:center; gap:.3rem}
+.rname{font-size:.72rem; font-weight:600}
+.navrow{display:flex; align-items:center; justify-content:center; gap:.35rem; margin-top:.5rem; font-size:.64rem; color:var(--muted)}
+.pick{display:flex; align-items:center; gap:.45rem; width:100%; text-align:left; background:#0e151d; border:1px solid #24303c; color:var(--text); padding:.35rem .45rem; cursor:pointer; margin-bottom:.3rem; font-size:.66rem}
+.pick:hover{border-color:#46586b}
+.pick.on{border-color:var(--amber); background:rgba(232,177,85,.08)}
+.pick .pi{font-size:1.1rem; width:1.4rem; text-align:center}
+.pick small{display:block; color:var(--dim); font-size:.56rem; margin-top:.08rem}
+.matlist{display:flex; flex-direction:column; gap:.3rem; margin-bottom:.55rem}
+.mat{display:flex; align-items:center; gap:.4rem; padding:.3rem .4rem; border:1px solid #24303c; background:#0e151d; font-size:.66rem}
+.mat .mi{font-size:1rem; width:1.3rem; text-align:center}
+.mat .mneed{font-family:var(--mono); margin-left:auto; color:var(--amber)}
+.mat .mhave{font-family:var(--mono); color:var(--dim); font-size:.58rem}
+.desc{font-size:.62rem; color:var(--muted); line-height:1.55}
+.desc b{color:var(--text)}
+.decon-main{flex:1; display:flex; align-items:center; justify-content:center; gap:1.1rem; padding:1rem .8rem; flex-wrap:wrap}
+.outgrid{display:grid; grid-template-columns:repeat(3,2.55rem); gap:.24rem}
+.elist{flex:1; min-height:0; overflow:auto; padding:.25rem .35rem; display:flex; flex-direction:column; gap:.24rem}
+.erow{display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:.5rem; align-items:center; padding:.3rem .42rem; border:1px solid #26323f; background:#101821}
+.erow:hover{border-color:#3d4d5f}
+.erow.have{background:linear-gradient(90deg, rgba(232,177,85,.09), rgba(232,177,85,.02))}
+.erow.changed{border-color:#6a5330}
+.erow.conf{background:linear-gradient(90deg, rgba(240,106,106,.11), rgba(240,106,106,.02)); border-color:#4f2c2c}
+.einfo{display:flex; align-items:center; gap:.4rem; min-width:0}
+.eicon{font-size:.95rem; width:1.3rem; text-align:center}
+.einfo b{display:block; font-size:.7rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.einfo small{display:block; font-size:.56rem; color:var(--dim); margin-top:.06rem}
+.ecost{font-family:var(--mono); font-size:.62rem; color:var(--amber); white-space:nowrap; min-width:3.2rem; text-align:right}
+.erow .stepper .btn{width:1.35rem}
+.erow .stepper .inp{width:2.3rem}
+.ench-head{display:flex; align-items:center; gap:.55rem; flex-wrap:wrap}
+.xpbox{display:flex; align-items:baseline; gap:.25rem; background:#0b1118; border:1px solid #3a3323; padding:.25rem .5rem; font-size:.6rem; color:var(--muted)}
+.xpbox b{font-family:var(--mono); color:var(--amber-hi); font-size:.8rem}
+.changes{display:flex; flex-direction:column; gap:.3rem}
+.change{display:flex; align-items:center; justify-content:space-between; gap:.4rem; font-size:.64rem; padding:.28rem .38rem; background:#0e151d; border:1px solid #24303c}
+.change .rm{background:none; border:none; color:var(--dim); cursor:pointer; font-size:.68rem}
+.change .rm:hover{color:#ff9c9c}
+.total{display:flex; align-items:baseline; justify-content:space-between; margin:.55rem 0; padding-top:.45rem; border-top:1px solid #24303c; font-size:.68rem; color:var(--muted)}
+.total b{font-family:var(--mono); color:var(--amber-hi); font-size:1rem}
+
+/* ── 设施 ────────────────────────────────── */
+.ftop{display:flex; align-items:center; gap:.9rem; flex-wrap:wrap}
+.fstat{display:flex; flex-direction:column; gap:.05rem; min-width:4.2rem}
+.fstat small{font-size:.56rem; color:var(--dim)}
+.fstat b{font-family:var(--mono); font-size:1.05rem; font-weight:600; line-height:1.1}
+.flist{display:flex; flex-direction:column; gap:.3rem; overflow:auto; flex:1; min-height:0}
+.fline{display:grid; grid-template-columns:3rem minmax(7rem,1.45fr) minmax(6rem,1fr) 7.2rem auto; gap:.55rem; align-items:center; padding:.4rem .55rem; border:1px solid #26323f; background:#101821; position:relative}
+.fline:hover{border-color:#3d4d5f}
+.fline.ready{border-color:#6b5227; background:linear-gradient(90deg, rgba(232,177,85,.09), #101821 55%)}
+.fline.pause{opacity:.72}
+.fline.err{border-color:#573030; background:linear-gradient(90deg, rgba(240,106,106,.1), #101821 55%)}
+.ficon{display:flex; align-items:center; gap:.3rem; justify-content:center; font-size:1rem}
+.dot{display:inline-block; width:.48rem; height:.48rem; border-radius:50%; flex:none; background:#55677a}
+.dot.run{background:var(--ok); box-shadow:0 0 6px rgba(127,208,138,.6)}
+.dot.ready{background:var(--amber); box-shadow:0 0 6px rgba(232,177,85,.65)}
+.dot.pause{background:#6b7c8f}
+.dot.err{background:var(--red)}
+.fid b{font-size:.72rem; font-weight:600}
+.fid small{display:block; font-size:.58rem; color:var(--dim); margin-top:.14rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.fline.err .fid small{color:#f0a0a0}
+.fid .tag{margin-left:.18rem}
+.fprog small,.fs small{display:block; font-size:.56rem; color:var(--dim); margin-top:.16rem; white-space:nowrap}
+.fprog .bar{height:.36rem}
+.sbar{height:.3rem; background:#070b0f; border:1px solid #25303c; overflow:hidden}
+.sbar i{display:block; height:100%; background:linear-gradient(90deg,#2c7c89,#79d5e4)}
+.fact{display:flex; gap:.25rem; justify-content:flex-end}
+
+/* ── 世界 ────────────────────────────────── */
+.summary{display:flex; align-items:center; gap:1.1rem; flex-wrap:wrap; background:#101821; border:1px solid var(--line); padding:.45rem .65rem}
+.sitem small{display:block; font-size:.56rem; color:var(--dim); margin-bottom:.08rem}
+.sitem b{font-family:var(--mono); font-size:.85rem; font-weight:600}
+.mlist{display:flex; flex-direction:column; gap:.28rem; overflow:auto; flex:1; min-height:0}
+.mrow{display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:.55rem; align-items:center; padding:.34rem .5rem; border:1px solid #26323f; background:#101821}
+.mrow:hover{border-color:#3d4d5f}
+.dir{display:inline-block; font-size:.62rem; font-weight:700; padding:.14rem .34rem; border:1px solid; min-width:1.8rem; text-align:center}
+.dir.store{color:var(--ok); border-color:#2d4c35; background:rgba(127,208,138,.1)}
+.dir.take{color:#ff9c9c; border-color:#553030; background:rgba(240,106,106,.1)}
+.mi b{font-size:.7rem; font-weight:600}
+.mi small{display:block; font-size:.58rem; color:var(--dim); margin-top:.1rem}
+.mi .tag{margin-left:.25rem}
+.mctl{display:flex; align-items:center; gap:.25rem; flex-wrap:wrap; justify-content:flex-end}
+.mctl .stepper span{min-width:2.6rem; font-size:.62rem}
+
+/* ── 手杖 ────────────────────────────────── */
+.modes{display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.35rem}
+.mode{position:relative; text-align:left; background:#101720; border:1px solid #2b3846; padding:.42rem .5rem; cursor:pointer; color:var(--text); font-family:inherit}
+.mode:hover{border-color:#4a5c70}
+.mode .mno{display:block; font-family:var(--mono); font-size:.54rem; color:var(--dim); margin-bottom:.1rem}
+.mode b{display:block; font-size:.76rem; font-weight:600; margin-bottom:.12rem}
+.mode small{display:block; font-size:.56rem; color:var(--muted); line-height:1.35}
+.mode.on{border-color:var(--amber); background:linear-gradient(180deg, rgba(232,177,85,.17), rgba(232,177,85,.03)); box-shadow:inset 0 0 0 1px rgba(232,177,85,.2)}
+.mode.on .mno{color:var(--amber)}
+.mode.on b{color:var(--amber-hi)}
+.mode .onmark{position:absolute; top:.32rem; right:.34rem; width:.34rem; height:.34rem; background:var(--amber); box-shadow:0 0 6px rgba(232,177,85,.8); display:none}
+.mode.on .onmark{display:block}
+.mode-detail{display:flex; flex-direction:column; gap:.5rem}
+.paramrows{display:flex; flex-direction:column; gap:.35rem}
+.prow{display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; font-size:.66rem; color:var(--muted); padding-bottom:.32rem; border-bottom:1px dashed #202b37}
+.prow:last-child{border-bottom:none; padding-bottom:0}
+.prow > b{color:var(--text); font-weight:600; min-width:3.4rem}
+.gesture{display:flex; align-items:flex-start; gap:.5rem; padding:.34rem .4rem; background:#0e151d; border:1px solid #24303c}
+.gesture .kbd{margin-top:.1rem}
+.gesture b{display:block; font-size:.68rem; font-weight:600}
+.gesture small{display:block; font-size:.58rem; color:var(--dim); margin-top:.1rem; line-height:1.45}
+.help{margin-top:.15rem; padding-top:.4rem; border-top:1px solid #202b37; font-size:.6rem; color:var(--dim); line-height:1.6}
+.help b{color:var(--muted)}
+.reftable{display:flex; flex-direction:column; gap:.18rem}
+.reftable .rrow{display:grid; grid-template-columns:5rem 1.1fr 1.25fr 1fr; gap:.5rem; align-items:center; padding:.28rem .4rem; font-size:.62rem; border:1px solid transparent; color:var(--muted)}
+.reftable .rhead{font-size:.56rem; color:var(--dim); border-bottom:1px solid #24303c; padding-bottom:.22rem; margin-bottom:.08rem}
+.reftable .rrow.on{border-color:#4d3e25; background:rgba(232,177,85,.08); color:var(--text)}
+.reftable .rrow b{font-size:.66rem; font-weight:600; color:var(--text)}
+.reftable .rrow.on b{color:var(--amber-hi)}
+
+/* ── 设置 ────────────────────────────────── */
+.setgrid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem; align-content:start}
+.setgrid .panel-h .tag{margin-left:auto}
+
+/* ── 页面下方设计说明 ─────────────────────── */
+.notes{width:min(78rem,96vw); margin-top:1.3rem; padding-top:.9rem; border-top:1px solid #1c2631; color:var(--muted); font-size:.72rem; line-height:1.65}
+.notes h2{margin:0 0 .55rem; font-size:.86rem; color:var(--text); font-weight:600}
+.map{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem}
+.map .mcard{background:#0c1218; border:1px solid #1e2832; padding:.5rem .6rem}
+.map .mcard b{display:block; color:var(--amber); font-size:.72rem; margin-bottom:.2rem}
+.map .mcard p{margin:0}
+.map .mcard .from{display:block; color:var(--dim); font-size:.64rem; margin-bottom:.25rem}
+.notes .foot{margin:.7rem 0 0; color:var(--dim); font-size:.64rem}
+
+/* ── 响应式 ──────────────────────────────── */
+@media (max-width: 980px){
+  .stage{grid-template-columns:8.4rem minmax(0,1fr); height:auto; min-height:0; max-height:none}
+  .nav .nt small{display:none}
+  .gridp .grid{grid-template-columns:repeat(9,minmax(0,1fr))}
+  .work-grid,.storage-wrap{grid-template-columns:minmax(0,1fr)}
+  .side{overflow:visible}
+  .modes{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .fline{grid-template-columns:2.4rem minmax(6rem,1fr) minmax(5rem,1fr) auto; row-gap:.3rem}
+  .fline .fs{display:none}
+  .map{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .page{overflow:visible}
+}
+@media (max-width: 720px){
+  body{padding:.5rem 0 1.5rem}
+  .stage{grid-template-columns:minmax(0,1fr); width:96vw}
+  .rail{flex-direction:row; flex-wrap:wrap; border-right:none; border-bottom:1px solid #1e2833; padding:.35rem}
+  .brand{padding:.1rem .25rem .1rem; border:none; margin:0; flex:none}
+  .brand small{display:none}
+  .nav{width:auto; padding:.34rem .4rem}
+  .nav .nt small{display:none}
+  .rail-foot{display:none}
+  .topstats{display:none}
+  .setgrid,.map{grid-template-columns:minmax(0,1fr)}
+  .modes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .invdock{flex-direction:column; align-items:flex-start}
+  .invlabel{text-align:left}
+  .invgrid{transform-origin:left top}
+  .topbar{flex-wrap:wrap}
+  .topbar .closebtn{margin-left:auto}
+  .fline{grid-template-columns:2rem minmax(0,1fr); row-gap:.35rem}
+  .fline .ficon{grid-column:1; grid-row:1}
+  .fline .fid{grid-column:2; grid-row:1}
+  .fline .fprog{grid-column:1 / -1; grid-row:2}
+  .fline .fact{grid-column:1 / -1; grid-row:3; justify-content:flex-end}
+  .gridp .grid{grid-template-columns:repeat(8,minmax(0,1fr))}
+  .reftable .rhead{display:none}
+  .reftable .rrow{grid-template-columns:1fr; row-gap:.12rem; border-color:#1e2832; padding:.34rem .4rem}
+  .reftable .rrow span{grid-column:1 !important; display:block}
+  .reftable .rrow span:nth-child(2)::before{content:"左键 "; color:var(--dim)}
+  .reftable .rrow span:nth-child(3)::before{content:"右键 "; color:var(--dim)}
+  .reftable .rrow span:nth-child(4)::before{content:"说明 "; color:var(--dim)}
+}
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+  <aside class="rail" id="rail"></aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="title">
+        <h1 id="pg-title">仓库</h1>
+        <p id="pg-sub"></p>
+      </div>
+      <div class="topstats" id="topstats"></div>
+      <button class="closebtn" data-act="close" title="关闭终端 (O)">✕</button>
+    </header>
+    <section class="page" id="page"></section>
+    <footer class="hints" id="hints"></footer>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<section class="notes">
+  <h2>功能整理 · 旧 → 新</h2>
+  <div class="map">
+    <div class="mcard"><b>仓库</b><span class="from">原「存储」的网格 / 搜索 / 排序 / 筛选 / 资源 / 背包</span>
+      <p>只保留存取本身：物品网格 + 常驻资源账本 + 右侧详情/概览。合成与拆解移入工坊；流体、经验、RF 等资源作为账本条常驻顶部。</p></div>
+    <div class="mcard"><b>工坊</b><span class="from">原「存储」的合成/拆解区 + 原「附魔」页</span>
+      <p>三个工位统一入口：合成、拆解、附魔。每个工位都是「主操作区 + 侧栏（材料/结果/待应用）」，底部固定背包。</p></div>
+    <div class="mcard"><b>设施</b><span class="from">原农场 / 牧场 / 刷怪塔 / 生物四页（GUI 未落码）</span>
+      <p>合并为一张产线表：状态、周期进度、S 库存、产物预览、暂停/收获/重试/移除。筛选只看种植 / 牧场 / 刷怪塔。</p></div>
+    <div class="mcard"><b>世界</b><span class="from">原「能源」页 + 原「加速」页</span>
+      <p>两者本质都是手杖手势产生的世界标记，合并到一个入口下分为「能源标记 / 加速标记」两视图，各自带摘要与来源提示。</p></div>
+    <div class="mcard"><b>手杖</b><span class="from">原「手杖」页（参数并排 + 模式藏在角标）</span>
+      <p>五模式改为顶部卡片选择，参数随所选模式展开；精准/时运提炼为全局「采掘基础」常驻侧栏；模式与代码实际行为对齐（普通=单块+捕捉）。</p></div>
+    <div class="mcard"><b>设置</b><span class="from">原「设置」占位原型</span>
+      <p>按存取 / 附魔 / 能源 / 设施 / 存储 / 接口分组；标出哪些可实时切换、哪些属于 wheelchair.cfg 配置项。</p></div>
+  </div>
+  <p class="foot">示例数据均为演示用；导航、页签、物品选择、筛选、天平、拆解、附魔、设施收获、世界标记、手杖模式与设置开关均可点击。旧 prototype/ 页面未改动。</p>
+</section>
+
+<script>
+/* ── 数据 ───────────────────────────────────────────── */
+const ITEMS = [
+  {id:'diamond', n:'钻石', icon:'💎', count:1024, uid:'minecraft:diamond'},
+  {id:'iron', n:'铁锭', icon:'🔩', count:12480, uid:'minecraft:iron_ingot'},
+  {id:'gold', n:'金锭', icon:'🪙', count:3200, uid:'minecraft:gold_ingot'},
+  {id:'emerald', n:'绿宝石', icon:'🟩', count:512, uid:'minecraft:emerald'},
+  {id:'coal', n:'煤炭', icon:'⬛', count:5120, uid:'minecraft:coal'},
+  {id:'redstone', n:'红石粉', icon:'🔴', count:3840, uid:'minecraft:redstone'},
+  {id:'lapis', n:'青金石', icon:'🔷', count:1280, uid:'minecraft:dye', meta:'4'},
+  {id:'cobble', n:'圆石', icon:'🪨', count:24000, uid:'minecraft:cobblestone'},
+  {id:'stone', n:'石头', icon:'🧱', count:6400, uid:'minecraft:stone'},
+  {id:'obsidian', n:'黑曜石', icon:'🌑', count:64, uid:'minecraft:obsidian'},
+  {id:'wheat', n:'小麦', icon:'🌾', count:8640, uid:'minecraft:wheat'},
+  {id:'carrot', n:'胡萝卜', icon:'🥕', count:3120, uid:'minecraft:carrot'},
+  {id:'potato', n:'马铃薯', icon:'🥔', count:2048, uid:'minecraft:potato'},
+  {id:'seeds', n:'小麦种子', icon:'🌱', count:4096, uid:'minecraft:seeds'},
+  {id:'melon', n:'西瓜片', icon:'🍉', count:512, uid:'minecraft:melon'},
+  {id:'pumpkin', n:'南瓜', icon:'🎃', count:96, uid:'minecraft:pumpkin'},
+  {id:'apple', n:'苹果', icon:'🍎', count:512, uid:'minecraft:apple'},
+  {id:'bread', n:'面包', icon:'🍞', count:320, uid:'minecraft:bread'},
+  {id:'egg', n:'鸡蛋', icon:'🥚', count:1024, uid:'minecraft:egg'},
+  {id:'beef', n:'生牛肉', icon:'🥩', count:448, uid:'minecraft:beef'},
+  {id:'chicken', n:'生鸡肉', icon:'🍗', count:288, uid:'minecraft:chicken'},
+  {id:'leather', n:'皮革', icon:'🟫', count:512, uid:'minecraft:leather'},
+  {id:'wool', n:'白色羊毛', icon:'🧶', count:1024, uid:'minecraft:wool'},
+  {id:'feather', n:'羽毛', icon:'🪶', count:1536, uid:'minecraft:feather'},
+  {id:'bone', n:'骨头', icon:'🦴', count:1536, uid:'minecraft:bone'},
+  {id:'gunpowder', n:'火药', icon:'🧨', count:640, uid:'minecraft:gunpowder'},
+  {id:'blaze', n:'烈焰棒', icon:'🔥', count:128, uid:'minecraft:blaze_rod'},
+  {id:'pearl', n:'末影珍珠', icon:'🟣', count:220, uid:'minecraft:ender_pearl'},
+  {id:'string', n:'线', icon:'🪢', count:768, uid:'minecraft:string'},
+  {id:'spider_eye', n:'蜘蛛眼', icon:'👁️', count:96, uid:'minecraft:spider_eye'},
+  {id:'nether_wart', n:'地狱疣', icon:'🌿', count:256, uid:'minecraft:nether_wart'},
+  {id:'xp_bottle', n:'附魔之瓶', icon:'✨', count:64, uid:'minecraft:experience_bottle'},
+  {id:'water_bucket', n:'水桶', icon:'🪣', count:Infinity, uid:'minecraft:water_bucket'},
+  {id:'lava_bucket', n:'岩浆桶', icon:'🌋', count:16, uid:'minecraft:lava_bucket'},
+  {id:'ench_book', n:'附魔书', icon:'📖', count:12, uid:'~ench_book', nbt:true},
+  {id:'dsword', n:'钻石剑', icon:'🗡️', count:1, uid:'~diamond_sword', nbt:true},
+  {id:'bow', n:'弓', icon:'🏹', count:3, uid:'~bow', nbt:true},
+  {id:'potion', n:'药水', icon:'🧪', count:24, uid:'~potion', nbt:true},
+  {id:'log', n:'橡木原木', icon:'🪵', count:2560, uid:'minecraft:log'},
+  {id:'sapling', n:'橡树树苗', icon:'🌳', count:64, uid:'minecraft:sapling'},
+  {id:'ender_stone', n:'末地石', icon:'⬜', count:384, uid:'minecraft:end_stone'},
+  {id:'glowstone', n:'萤石', icon:'🌟', count:768, uid:'minecraft:glowstone'},
+  {id:'slime', n:'粘液球', icon:'🟢', count:192, uid:'minecraft:slime_ball'},
+  {id:'clay', n:'粘土球', icon:'⚪', count:256, uid:'minecraft:clay_ball'}
+];
+const RES = [
+  {id:'rf', n:'RF 能源', icon:'⚡', count:'19.2M', unit:'RF', uid:'rf'},
+  {id:'xp', n:'经验', icon:'✦', count:'9,900', unit:'点', uid:'xp'},
+  {id:'water', n:'水', icon:'💧', count:'12,345', unit:'mB', uid:'fluid:water'},
+  {id:'lava', n:'岩浆', icon:'🌋', count:'∞', unit:'mB', uid:'fluid:lava'},
+  {id:'mana', n:'魔力', icon:'🔮', count:'4,200', unit:'', uid:'mana'},
+  {id:'aspect', n:'源质', icon:'🌀', count:'88', unit:'', uid:'aspect:ignis'}
+];
+const INV_ICONS = [ ['🗡️',1],['📖',1],['⛏️',1],['🧪',3],['🪣',1],['🍞',12],['🥕',32],['🌾',64],['✨',2],
+  ['🔩',48],['💎',4],['🪨',64],['🥩',16],['🧶',8],['🪶',12],['🦴',24],['🧨',6],['🔥',4],
+  ['🌱',64],['🥔',24],['🍎',10],['🧱',64],['⚪',16],['🟣',2],['🧵',32],['🌿',9],['🔷',8] ];
+const INV_MAIN = INV_ICONS.slice(0,27).map(x=>({i:x[0],c:x[1]}));
+const INV_HOT = [{i:'🗡️'},{i:'🥕',c:12},{i:'🍞',c:6},{i:'🧪',c:1},{i:'🪣'},{i:'✨',c:3},{i:'',c:0},{i:'',c:0},{i:'',c:0}];
+
+const CRAFT = [
+  {name:'铁镐', note:'原版配方', icon:'⛏️', out:1,
+   grid:['iron','iron','iron',null,'stick',null,null,'stick',null],
+   mats:[['铁锭','🔩',3],['木棍','🥢',2]], stock:[12480,5760]},
+  {name:'铁镐', note:'同材料替代配方（模组）', icon:'⛏️', out:1,
+   grid:['iron','iron','iron','stick',null,null,'stick',null,null],
+   mats:[['铁锭','🔩',3],['木棍','🥢',2]], stock:[12480,5760]}
+];
+const DECON = [
+  {name:'铁镐', icon:'⛏️', variant:'变体 1/2', outs:[{icon:'🔩',n:'铁锭',cnt:3},{icon:'🥢',n:'木棍',cnt:2}]},
+  {name:'铁镐', icon:'⛏️', variant:'变体 2/2', outs:[{icon:'🔩',n:'铁锭',cnt:2},{icon:'🥢',n:'木棍',cnt:2}]}
+];
+const ECH = [
+  {name:'锋利', icon:'🗡️', cur:4, max:5, cost:40},
+  {name:'抢夺', icon:'💰', cur:0, max:3, cost:40},
+  {name:'耐久', icon:'🛡️', cur:3, max:3, cost:30},
+  {name:'击退', icon:'💨', cur:2, max:2, cost:20},
+  {name:'火焰附加', icon:'🔥', cur:2, max:2, cost:26},
+  {name:'亡灵杀手', icon:'💀', cur:0, max:5, cost:22, conflict:'锋利'},
+  {name:'节肢杀手', icon:'🕷️', cur:0, max:5, cost:22, conflict:'锋利'},
+  {name:'荆棘', icon:'🌵', cur:0, max:3, cost:30}
+];
+const FACILITY = [
+  {id:'wheat', icon:'🌾', name:'小麦', group:'plant', kind:'作物', S:18, cap:64, period:10, prog:73, on:true, out:'小麦×18 · 种子×18'},
+  {id:'carrot', icon:'🥕', name:'胡萝卜', group:'plant', kind:'作物', S:8, cap:64, period:10, prog:40, on:true, out:'胡萝卜×8'},
+  {id:'oak', icon:'🪵', name:'橡木', group:'plant', kind:'树', S:2, cap:8, period:10, prog:100, on:true, out:'橡木原木×12 · 树苗×2'},
+  {id:'grape', icon:'🍇', name:'葡萄', group:'plant', kind:'果实', S:4, cap:64, period:10, prog:62, on:true, out:'葡萄×4'},
+  {id:'ic2', icon:'🧪', name:'橡胶树', group:'plant', kind:'作物', S:0, cap:64, period:10, prog:0, on:true, out:'', error:'不支持：IC2 作物需 CropCard 适配器'},
+  {id:'cow', icon:'🐄', name:'牛', group:'ranch', kind:'牧场', S:4, cap:64, period:180, prog:100, on:true, out:'生牛肉×8 · 皮革×4 · 牛奶 ∞'},
+  {id:'sheep', icon:'🐑', name:'羊·白', group:'ranch', kind:'牧场', S:2, cap:64, period:200, prog:35, on:false, out:'羊毛×2 · 生羊肉×2'},
+  {id:'zombie', icon:'🧟', name:'僵尸', group:'spawner', kind:'刷怪塔', S:12, cap:64, period:30, prog:55, on:true, out:'腐肉×36 · 铁锭×1'},
+  {id:'blaze', icon:'🔥', name:'烈焰人', group:'spawner', kind:'刷怪塔', S:6, cap:64, period:90, prog:100, on:true, out:'烈焰棒×6'}
+];
+const ENERGY = [
+  {id:'gen1', icon:'🔥', name:'火力发电机', proto:'RF', dim:'主世界', coords:'(128,64,-35)', dir:'store', rate:'128 RF/t', rf:128},
+  {id:'geo', icon:'🌋', name:'地热发电机', proto:'EU', dim:'主世界', coords:'(33,64,-90)', dir:'store', rate:'512 EU/t', rf:2048},
+  {id:'wind', icon:'🌬️', name:'风力动能发生机', proto:'EU', dim:'主世界', coords:'(40,64,-90)', dir:'store', rate:'64 EU/t', rf:256},
+  {id:'elec', icon:'⚡', name:'电炉', proto:'EU', dim:'主世界', coords:'(12,70,88)', dir:'take', rate:'512 EU/t', rf:2048},
+  {id:'mfe', icon:'🔋', name:'MFE', proto:'EU', dim:'主世界', coords:'(0,70,88)', dir:'take', rate:'128 EU/t', rf:512},
+  {id:'mfsu', icon:'🔋', name:'MFSU', proto:'EU', dim:'主世界', coords:'(0,70,88)', dir:'take', rate:'2048 EU/t', rf:8192},
+  {id:'charger', icon:'🔌', name:'充电台', proto:'EU', dim:'主世界', coords:'(12,70,88)', dir:'take', rate:'64 EU/t', rf:256},
+  {id:'matter', icon:'🧬', name:'物质生成器', proto:'EU', dim:'主世界', coords:'(15,70,88)', dir:'take', rate:'4096 EU/t', rf:16384}
+];
+const ACCEL = [
+  {id:'a1', type:'block', icon:'⚡', name:'电炉', coords:'主世界 (12,70,88)', radius:4, rate:4, remain:120, cov:4},
+  {id:'a2', type:'block', icon:'🌾', name:'小麦田', coords:'主世界 (130,64,-35)', radius:8, rate:8, remain:-1, cov:8},
+  {id:'a3', type:'block', icon:'🪵', name:'熔炉组', coords:'主世界 (33,64,-90)', radius:4, rate:2, remain:300, cov:4},
+  {id:'a4', type:'block', icon:'🧱', name:'刷石机', coords:'主世界 (40,64,-90)', radius:4, rate:2, remain:45, cov:4},
+  {id:'e1', type:'ent', icon:'🐄', name:'小牛', coords:'主世界 实体 #1042', rate:4, remain:60, cov:1},
+  {id:'e2', type:'ent', icon:'🐔', name:'鸡', coords:'主世界 实体 #1107', rate:2, remain:-1, cov:1}
+];
+const RADIUS_STEPS = [1,2,4,8,16];
+const RATE_STEPS = [2,4,8,16,32,64,128,256];
+const SHAPES = ['跟随','1×1 隧道','3×3','3×3 隧道','下阶梯','上阶梯'];
+const DIG_MODES = ['普通','增强','挖空'];
+const MODES = [
+  {id:0, name:'普通', tag:'单块采掘 · 捕捉生物'},
+  {id:1, name:'连锁挖矿', tag:'形状范围连锁采掘'},
+  {id:2, name:'设置电力', tag:'右键机器标记能源'},
+  {id:3, name:'整地', tag:'上方清空 · 下方填土'},
+  {id:4, name:'加速', tag:'方块区域 / 生物单体'}
+];
+const NAV = [
+  ['storage','▦','仓库','物品 / 资源 / 背包'],
+  ['workshop','⚒','工坊','合成 · 拆解 · 附魔'],
+  ['facility','❖','设施','统一产线表'],
+  ['world','◈','世界','能源 / 加速'],
+  ['staff','✧','手杖','模式与参数'],
+  ['settings','⚙','设置','系统与接口']
+];
+
+const state = {
+  page:'storage',
+  storage:{ sel:'diamond', query:'', filter:'all', sort:'name', asc:true, journey:false },
+  keepNbt:false,
+  workshopTab:'craft', craftIdx:0, deconIdx:0,
+  ench:{ staged:{锋利:5, 抢夺:3}, limit:true, adaptive:true, xp:9900, search:'' },
+  facilityTab:'all',
+  worldTab:'energy', energyFilter:'all', accelOn:true,
+  staff:{ mode:1, silk:false, fortune:3, range:8, shape:0, digmode:0, time:120 },
+  settingsTouched:false
+};
+
+/* ── 工具 ───────────────────────────────────────────── */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function fmt(n){
+  if(n === Infinity) return '∞';
+  if(typeof n !== 'number') return String(n);
+  if(n >= 1e6) return (n/1e6).toFixed(1).replace(/\.0$/,'') + 'M';
+  if(n >= 1e4) return (n/1000).toFixed(1).replace(/\.0$/,'') + 'K';
+  return n.toLocaleString('en-US');
+}
+const ROMAN = ['','I','II','III','IV','V','VI','VII','VIII','IX','X'];
+function roman(n){ return ROMAN[n] || String(n); }
+function numVal(x){ return typeof x === 'number' ? x : 0; }
+let toastTimer = null;
+function toast(msg){
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.classList.remove('show'), 1900);
+}
+function readyCount(){ return FACILITY.filter(l=>!l.error && l.on && l.prog >= 100).length; }
+function lineStatus(l){ if(l.error) return 'err'; if(!l.on) return 'pause'; if(l.prog >= 100) return 'ready'; return 'run'; }
+const ICONS = {iron:'🔩', stick:'🥢'};
+function modeById(id){ return MODES.find(m=>m.id === id) || MODES[0]; }
+function stepIn(arr, v, d){ let i = arr.indexOf(v); if(i < 0){ i = 0; } i = Math.min(arr.length-1, Math.max(0, i + d)); return arr[i]; }
+
+/* ── 外壳 ───────────────────────────────────────────── */
+function renderRail(){
+  const ready = readyCount();
+  let h = '<div class="brand"><div class="logo">♿</div><div><b>轮椅终端</b><small>WHEELCHAIR 0.3.0</small></div></div>';
+  NAV.forEach(([id,ic,name,sub])=>{
+    const on = state.page === id;
+    const badge = id === 'facility' && ready > 0 ? `<span class="nbadge">${ready}</span>` : '';
+    h += `<button class="nav ${on?'on':''}" data-act="nav" data-page="${id}">
+      <span class="ni">${ic}</span><span class="nt"><b>${name}</b><small>${sub}</small></span>${badge}</button>`;
+  });
+  h += `<div class="rail-foot"><b><span class="ok">●</span> 主世界 · 单人存档</b><br>AE2 桥 <span class="ok">在线</span> · 按 <span class="kbd">O</span> 开关终端</div>`;
+  $('#rail').innerHTML = h;
+}
+function renderTopStats(){
+  $('#topstats').innerHTML =
+    `<div class="stat"><span>存储</span><b>1,284 种</b></div>` +
+    `<div class="stat"><span>经验</span><b>${fmt(state.ench.xp)} 点</b></div>` +
+    `<div class="stat amber"><span>待收</span><b>${readyCount()}</b></div>` +
+    `<div class="stat"><span>能源</span><b>19.2M RF</b></div>`;
+}
+const HINTS = {
+  storage:'<span class="kbd">左键</span> 选中物品 · <span class="kbd">双击</span> 取一组 · 右侧按钮 存入 / 全部取出 <span class="spacer"></span> 资源账本：流体 / 经验 / RF 都在顶部常驻',
+  workshop:'<span class="kbd">合成</span> Shift 结果 = 批量合成 · <span class="kbd">拆解</span> 输出只读，Shift = 全收 · <span class="kbd">附魔</span> 应用 = 单包提交，全成或全不成',
+  facility:'手杖普通态右键生物 = 捕捉进产线 · 同注册名合并 S+1 · 满 S 自动拒绝新捕捉 · 异常行可重试',
+  world:'标记由手杖手势添加 · 拆除世界方块自动取消 · 能源：<span class="ok">存</span> = 机器→存储池 <span class="red">取</span> = 存储池→机器',
+  staff:'游戏内 <span class="kbd">Shift+右键</span> 循环五态 · 本页选择模式同样立即同步 · 参数改动即存即用',
+  settings:'实时项改动立即同步；标 <span class="tag">wheelchair.cfg</span> 的项需编辑配置文件后重载'
+};
+
+/* ── 仓库 ───────────────────────────────────────────── */
+function getStorageEntries(){
+  const st = state.storage;
+  let arr;
+  if(st.filter === 'res'){
+    arr = RES.map(r=>({id:r.id, n:r.n, icon:r.icon, count:r.count, uid:r.uid, unit:r.unit, isRes:true}));
+  } else {
+    arr = ITEMS.slice();
+    if(st.filter === 'nbt') arr = arr.filter(i=>i.nbt);
+  }
+  const q = st.query.trim().toLowerCase();
+  if(q) arr = arr.filter(i => (i.n + ' ' + i.uid + ' ' + i.id).toLowerCase().includes(q));
+  if(st.sort !== 'insert'){
+    const dir = st.asc ? 1 : -1;
+    arr.sort((a,b)=>{
+      if(st.sort === 'count') return (numVal(a.count) - numVal(b.count)) * dir;
+      if(st.sort === 'type') return String(a.uid).localeCompare(String(b.uid)) * dir;
+      return a.n.localeCompare(b.n, 'zh-Hans-CN') * dir;
+    });
+  }
+  return arr;
+}
+function slotTile(it, selId){
+  const cnt = typeof it.count === 'number' ? fmt(it.count) : it.count;
+  return `<button class="slot ${selId===it.id?'sel':''}" data-act="sel" data-id="${it.id}" title="${esc(it.n)} · ${cnt}">
+    ${it.icon}${it.nbt?'<i class="nbt-dot"></i>':''}<span class="cnt">${cnt}</span></button>`;
+}
+function storageGridHtml(){
+  const entries = getStorageEntries();
+  if(!entries.length) return '<div class="dim" style="padding:1rem; grid-column:1/-1">没有匹配的物品。</div>';
+  return entries.map(e=>slotTile(e, state.storage.sel)).join('');
+}
+function renderStorage(){
+  const st = state.storage;
+  const entries = getStorageEntries();
+  const sel = RES.find(r=>r.id===st.sel) || ITEMS.find(i=>i.id===st.sel) || ITEMS[0];
+  const selIsRes = RES.some(r=>r.id===st.sel);
+  const sortNames = {name:'名称', count:'数量', type:'类型', insert:'插入序'};
+  const filters = [['all','全部'],['nbt','带 NBT'],['res','资源']];
+  let h = `<div class="toolbar">
+    <div class="search"><span>⌕</span><input id="q" class="inp" placeholder="搜索名称 / uid…  ( / )" value="${esc(st.query)}"></div>
+    <div class="seg">${filters.map(([k,t])=>`<button class="${st.filter===k?'on':''}" data-act="filter" data-f="${k}">${t}</button>`).join('')}</div>
+    <button class="btn" data-act="sort">排序：${sortNames[st.sort]}</button>
+    <button class="btn" data-act="sort-dir" title="切换升降序">${st.asc?'↑':'↓'}</button>
+  </div>`;
+  h += `<div class="resbar"><span class="reslbl">资源账本</span>${RES.map(r=>
+    `<button class="res ${st.sel===r.id?'on':''}" data-act="sel" data-id="${r.id}"><span>${r.icon}</span>${r.n} <span class="v">${r.count}${r.unit?' '+r.unit:''}</span></button>`).join('')}</div>`;
+  h += `<div class="storage-wrap">
+    <div class="panel gridp">
+      <div class="panel-h"><b>存储物品</b><span class="dim" id="scount">${entries.length} / 1,284</span><span class="spacer"></span><span class="dim">点击选中 · 双击取出</span></div>
+      <div class="grid" id="sgrid">${storageGridHtml()}</div>
+    </div>
+    <div class="side">
+      <div class="panel">
+        <div class="panel-h">${selIsRes?'资源详情':'物品详情'}</div>
+        <div class="panel-b">
+          <div class="detail">
+            <div class="slot dslot">${sel.icon}</div>
+            <div class="grow">
+              <div class="dname">${sel.n}</div>
+              <div class="duid">${esc(sel.uid)}</div>
+              <div class="dcount">${selIsRes ? sel.count + (sel.unit?' '+sel.unit:'') : fmt(sel.count)}</div>
+            </div>
+            <div class="tags">
+              ${selIsRes?'<span class="tag cyan">资源账本</span>':''}
+              ${sel.nbt?'<span class="tag cyan">NBT 原型</span>':''}
+              ${sel.count===Infinity?'<span class="tag amber">∞ 无限</span>':''}
+              ${selIsRes?'':'<span class="tag">可堆叠</span>'}
+            </div>
+          </div>
+          <div class="dbtn">
+            <button class="btn primary" data-act="take">取出 ${selIsRes?'1,000':'64'}</button>
+            <button class="btn" data-act="take-all">全部取出</button>
+            ${selIsRes?'':`<button class="btn ghost" data-act="deposit">存入 64</button>`}
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-h">存储概览</div>
+        <div class="panel-b">
+          <div class="kv"><span>物品种类</span><b>1,284 / 100,000</b></div>
+          <div class="kv"><span>NBT 原型</span><b>412 / 1,024 KB</b></div>
+          <div class="bar sm"><i style="width:40%"></i></div>
+          <div class="kv"><span>AE2 存储桥</span><b class="ok">● 已连接</b></div>
+          <div class="srow">
+            <div><b>旅途模式</b><small>取出不扣库存</small></div>
+            <button class="tg ${st.journey?'on':''}" data-act="toggle-journey"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>` + invDock();
+  $('#page').innerHTML = h;
+  const q = $('#q');
+  if(q){ q.addEventListener('input', ()=>{ state.storage.query = q.value; refreshStorageGrid(); }); }
+}
+function refreshStorageGrid(){
+  const entries = getStorageEntries();
+  const g = $('#sgrid');
+  if(g) g.innerHTML = storageGridHtml();
+  const c = $('#scount');
+  if(c) c.textContent = entries.length + ' / 1,284';
+}
+function invDock(){
+  const render = arr => arr.map(s=> s && s.i ? `<div class="slot mini" title="${s.i}">${s.i}${s.c && s.c > 1 ? `<span class="cnt">${s.c}</span>` : ''}</div>` : '<div class="slot mini empty"></div>').join('');
+  return `<div class="panel invdock">
+    <div class="invlabel"><b>背包</b>物品栏与快捷栏<br>供合成 / 拆解 / 附魔取放</div>
+    <div class="invgrid">
+      <div class="invrows">${render(INV_MAIN)}</div>
+      <div class="invrows">${render(INV_HOT)}</div>
+    </div>
+  </div>`;
+}
+
+/* ── 工坊 ───────────────────────────────────────────── */
+function workshopSub(){
+  const tabs = [['craft','合成'],['decon','拆解'],['ench','附魔']];
+  return `<div class="wbar"><div class="seg">${tabs.map(([k,t])=>`<button class="${state.workshopTab===k?'on':''}" data-act="wtab" data-t="${k}">${t}</button>`).join('')}</div><span class="dim">${state.workshopTab==='craft'?'3×3 材料格 · 自动匹配存储库存':state.workshopTab==='decon'?'反合成索引 · 输出槽只读防复制':'批量应用 · 互斥与上限冲突标色'}</span></div>`;
+}
+function renderCraft(){
+  const idx = state.craftIdx;
+  const r = CRAFT[idx];
+  const cells = r.grid.map(id=>{
+    if(!id) return '<div class="slot empty"></div>';
+    const data = ITEMS.find(i=>i.id===id);
+    return `<div class="slot" style="cursor:default">${data ? data.icon : ICONS[id] || '?'}<span class="cnt">1</span></div>`;
+  }).join('');
+  const pick = CRAFT.map((c,i)=>`<button class="pick ${i===idx?'on':''}" data-act="craft-pick" data-i="${i}">
+      <span class="pi">${c.icon}</span><span class="grow"><b>${c.name}</b> ×${c.out}<small>${c.note}</small></span>${i===idx?'<span class="tag amber">当前</span>':''}</button>`).join('');
+  const mats = r.mats.map((m,i)=>`<div class="mat"><span class="mi">${m[1]}</span>${m[0]}<span class="mneed">×${m[2]}</span><span class="mhave">库存 ${fmt(r.stock[i])}</span></div>`).join('');
+  return `<div class="work-grid">
+    <div class="panel">
+      <div class="panel-h"><b>合成台</b><span class="spacer"></span><span class="dim">配方 ${idx+1} / ${CRAFT.length}</span></div>
+      <div class="craft-main">
+        <div>
+          <div class="cgrid">${cells}</div>
+          <div class="navrow"><button class="btn sm" data-act="craft-prev">‹</button><span>${r.name}</span><button class="btn sm" data-act="craft-next">›</button></div>
+        </div>
+        <div class="bigarrow">➜</div>
+        <div class="resultcell">
+          <div class="slot lg">${r.icon}<span class="cnt">${r.out}</span></div>
+          <div class="rname">${r.name}</div>
+        </div>
+      </div>
+      <div class="panel-b" style="display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; border-top:1px solid var(--line)">
+        <button class="btn" data-act="craft-once">合成一次</button>
+        <button class="btn primary" data-act="craft-batch">Shift 批量合成</button>
+        <span class="dim" style="font-size:.6rem">材料充足 · 可合成 4,160 次</span>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-h">材料与配方</div>
+      <div class="panel-b">
+        <div class="matlist">${mats}</div>
+        <div style="font-size:.6rem;color:var(--dim);margin-bottom:.3rem">匹配配方</div>
+        ${pick}
+        <div class="desc">合成材料从仓库自动扣取；结果进入背包。<b>Shift</b> 点击结果 = 用现有材料整批合成，单次点击循环完成。</div>
+      </div>
+    </div>
+  </div>`;
+}
+function renderDecon(){
+  const idx = state.deconIdx;
+  const d = DECON[idx];
+  let cells = '';
+  for(let i=0;i<9;i++){
+    const o = d.outs[i];
+    cells += o ? `<div class="slot" style="cursor:default">${o.icon}<span class="cnt">${o.cnt}</span></div>` : '<div class="slot empty"></div>';
+  }
+  const list = d.outs.map(o=>`<div class="mat"><span class="mi">${o.icon}</span>${o.n}<span class="mneed">×${o.cnt}</span></div>`).join('');
+  return `<div class="work-grid">
+    <div class="panel">
+      <div class="panel-h"><b>拆解台</b><span class="spacer"></span><span class="dim">${d.variant}</span></div>
+      <div class="decon-main">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:.3rem">
+          <div class="slot lg">${d.icon}</div>
+          <div class="rname">${d.name}</div>
+        </div>
+        <div class="bigarrow">➜</div>
+        <div>
+          <div class="outgrid">${cells}</div>
+          <div class="navrow"><button class="btn sm" data-act="decon-prev">‹</button><span>${d.variant}</span><button class="btn sm" data-act="decon-next">›</button></div>
+        </div>
+      </div>
+      <div class="panel-b" style="display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; border-top:1px solid var(--line)">
+        <button class="btn primary" data-act="decon-all">全部收下</button>
+        <button class="btn" data-act="decon-once">只收 1 份</button>
+        <span class="dim" style="font-size:.6rem">输出格只读 · 由配方聚合重算</span>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-h">拆解结果</div>
+      <div class="panel-b">
+        <div class="matlist">${list}</div>
+        <div class="desc">同一输入命中多条配方时，用 <b>‹ ›</b> 循环变体。<br>所有输出由配方重新聚合计算，<b>三重防复制</b>；Shift 点击 = 全部材料直接入背包。</div>
+      </div>
+    </div>
+  </div>`;
+}
+function enchMax(e){ return state.ench.limit ? e.max : 255; }
+function enchLevel(e){ return Object.prototype.hasOwnProperty.call(state.ench.staged, e.name) ? state.ench.staged[e.name] : e.cur; }
+function enchPrice(e){
+  const d = enchLevel(e) - e.cur;
+  return d > 0 ? d * e.cost : 0;
+}
+function enchRows(){
+  const q = state.ench.search.trim().toLowerCase();
+  const list = ECH.filter(e=>!q || e.name.toLowerCase().includes(q));
+  if(!list.length) return '<div class="dim" style="padding:.7rem;font-size:.64rem">没有匹配的附魔。</div>';
+  return list.map(e=>{
+    const lvl = enchLevel(e);
+    const conflict = e.conflict && (ECH.find(x=>x.name===e.conflict) ? enchLevel(ECH.find(x=>x.name===e.conflict)) : 0) > 0;
+    const changed = lvl !== e.cur;
+    const cls = conflict ? 'conf' : changed ? 'changed' : (e.cur > 0 ? 'have' : '');
+    const price = enchPrice(e);
+    return `<div class="erow ${cls}">
+      <div class="einfo"><span class="eicon">${e.icon}</span><div><b>${e.name}</b>
+        <small>${e.cur>0?'当前 '+roman(e.cur):'未附魔'}${e.conflict?' · 互斥：'+e.conflict:''}${changed?' · 待应用':''}</small></div></div>
+      <div class="ecost">${price ? price+' 点' : '<span class="dim">—</span>'}</div>
+      <div class="stepper">
+        <button class="btn sm" data-act="ench-step" data-name="${e.name}" data-d="-1">−</button>
+        <input class="inp num" data-ench="${e.name}" value="${lvl}" inputmode="numeric">
+        <button class="btn sm" data-act="ench-step" data-name="${e.name}" data-d="1">＋</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+function enchSummary(){
+  const changes = ECH.filter(e=>Object.prototype.hasOwnProperty.call(state.ench.staged, e.name) && state.ench.staged[e.name] !== e.cur);
+  const total = changes.reduce((s,e)=>s + enchPrice(e), 0);
+  return { changes, total };
+}
+function renderEnchChanges(){
+  const {changes, total} = enchSummary();
+  const box = $('#echchanges');
+  if(!box) return;
+  if(!changes.length){
+    box.innerHTML = '<div class="dim" style="font-size:.62rem;padding:.3rem 0">暂无待应用改动。调整左侧等级后在此汇总。</div>';
+    const btn = $('#applybtn'); if(btn) btn.disabled = true;
+    const tot = $('#echtotal'); if(tot) tot.textContent = '0 点';
+    return;
+  }
+  box.innerHTML = '<div class="changes">' + changes.map(e=>{
+    const lv = state.ench.staged[e.name];
+    return `<div class="change"><span>${e.name} ${e.cur>0?roman(e.cur):'0'} → <b>${lv>0?roman(lv):'0'}</b></span>
+      <span class="mono amber">${enchPrice(e)} 点</span>
+      <button class="rm" data-act="ench-revert" data-name="${e.name}" title="撤销">✕</button></div>`;
+  }).join('') + '</div>';
+  const tot = $('#echtotal'); if(tot) tot.textContent = total + ' 点';
+  const btn = $('#applybtn'); if(btn) btn.disabled = false;
+}
+function renderEnch(){
+  const { changes, total } = enchSummary();
+  const xp = state.ench.xp;
+  let h = workshopSub();
+  h += `<div class="panel">
+    <div class="panel-b ench-head">
+      <div class="slot big">🗡️</div>
+      <div class="grow"><b style="font-size:.78rem">钻石剑</b><div class="duid">~diamond_sword · 已附魔物品（NBT 原型）</div></div>
+      <div class="xpbox"><span>已存经验</span><b>${fmt(xp)}</b><span>点</span></div>
+      <button class="btn sm" data-act="xp-dep">存 1 级</button>
+      <button class="btn sm" data-act="xp-wdr">取 1 级</button>
+      <button class="btn sm ghost" data-act="xp-all">取全部</button>
+    </div>
+  </div>`;
+  h += `<div class="work-grid">
+    <div class="panel" style="display:flex;flex-direction:column">
+      <div class="panel-h">
+        <b>附魔列表</b>
+        <input id="esearch" class="inp" placeholder="搜索附魔…" value="${esc(state.ench.search)}" style="width:8rem;padding:.18rem .4rem">
+        <span class="spacer"></span>
+        <button class="btn sm ${state.ench.limit?'on':''}" data-act="toggle-limit" title="遵守附魔的游戏最高等级">上限：${state.ench.limit?'开':'关'}</button>
+        <button class="btn sm ${state.ench.adaptive?'on':''}" data-act="toggle-adaptive" title="按目标物品适配筛选">适配：${state.ench.adaptive?'开':'关'}</button>
+      </div>
+      <div class="elist" id="elist">${enchRows()}</div>
+    </div>
+    <div class="panel">
+      <div class="panel-h">待应用</div>
+      <div class="panel-b">
+        <div id="echchanges"></div>
+        <div class="total"><span>合计消耗</span><b id="echtotal">${total} 点</b></div>
+        <button class="btn primary lg" id="applybtn" data-act="apply-ench" style="width:100%" ${changes.length?'':'disabled'}>应用附魔</button>
+        <div class="desc" style="margin-top:.5rem">应用时以<b>单个数据包</b>提交整张表：全成或全不成。<br><span class="kbd">Shift</span> 应用 = 强制突破互斥（红色行）。</div>
+      </div>
+    </div>
+  </div>`;
+  $('#page').innerHTML = h + invDock();
+  const es = $('#esearch');
+  if(es) es.addEventListener('input', ()=>{ state.ench.search = es.value; const l = $('#elist'); if(l) l.innerHTML = enchRows(); });
+  renderEnchChanges();
+}
+function renderWorkshop(){
+  if(state.workshopTab === 'ench'){ renderEnch(); return; }
+  const h = workshopSub();
+  if(state.workshopTab === 'craft'){ $('#page').innerHTML = h + renderCraft() + invDock(); return; }
+  $('#page').innerHTML = h + renderDecon() + invDock();
+}
+
+/* ── 设施 ───────────────────────────────────────────── */
+function renderFacility(){
+  const groups = [['all','全部'],['plant','种植'],['ranch','牧场'],['spawner','刷怪塔']];
+  const count = g => g==='all' ? FACILITY.length : FACILITY.filter(l=>l.group===g).length;
+  const errs = FACILITY.filter(l=>l.error).length;
+  const ready = readyCount();
+  const rows = FACILITY.map((l,i)=>({l,i})).filter(({l})=>state.facilityTab==='all' || l.group===state.facilityTab);
+  let h = `<div class="ftop">
+    <div class="fstat"><small>产线总数</small><b>${FACILITY.length}</b></div>
+    <div class="fstat"><small>待收获</small><b class="amber">${ready}</b></div>
+    <div class="fstat"><small>异常</small><b class="${errs?'red':''}">${errs}</b></div>
+    <div class="fstat"><small>S 上限 / 周期</small><b>64 / 10s</b></div>
+    <span class="spacer"></span>
+    <button class="btn primary" data-act="harvest-all" ${ready?'':'disabled'}>一键收获 (${ready})</button>
+  </div>
+  <div class="toolbar">
+    <div class="seg">${groups.map(([k,t])=>`<button class="${state.facilityTab===k?'on':''}" data-act="ftab" data-t="${k}">${t}<span class="n">${count(k)}</span></button>`).join('')}</div>
+    <span class="dim" style="font-size:.6rem">统一产线表 · 运行按周期真掷结算入库</span>
+  </div>
+  <div class="flist">`;
+  if(!rows.length) h += '<div class="dim" style="padding:.7rem;font-size:.64rem">该分类暂无产线。</div>';
+  rows.forEach(({l,i})=>{
+    const st = lineStatus(l);
+    const act = l.error
+      ? `<button class="btn sm" data-act="retry-line" data-i="${i}">重试</button><button class="btn sm danger" data-act="remove-line" data-i="${i}">移除</button>`
+      : `<button class="btn sm ${st==='ready'?'primary':''}" data-act="harvest-line" data-i="${i}" title="立即结算一轮">收获</button>
+         <button class="btn sm" data-act="toggle-line" data-i="${i}">${l.on?'暂停':'继续'}</button>
+         <button class="btn sm ghost" data-act="remove-line" data-i="${i}" title="移除产线">✕</button>`;
+    const progressTxt = st==='err' ? '异常待处理' : st==='pause' ? '已暂停' : st==='ready' ? '可收获' : l.prog + '% · ' + Math.ceil(l.period * (1 - l.prog/100)) + 's';
+    h += `<div class="fline ${st}">
+      <div class="ficon"><i class="dot ${st}"></i><span>${l.icon}</span></div>
+      <div class="fid"><div><b>${l.name}</b><span class="tag">${l.kind}</span>${st==='ready'?'<span class="tag amber">可收获</span>':''}${st==='pause'?'<span class="tag">暂停</span>':''}${st==='err'?'<span class="tag red">错误</span>':''}</div>
+        <small>${l.error ? l.error : l.out}</small></div>
+      <div class="fprog"><div class="bar"><i style="width:${l.error?0:Math.min(100,l.prog)}%"></i></div><small>${progressTxt}</small></div>
+      <div class="fs"><div class="sbar"><i style="width:${Math.min(100, l.S/l.cap*100)}%"></i></div><small>S ${l.S}/${l.cap}${l.S>=l.cap?' · 满':''}</small></div>
+      <div class="fact">${act}</div>
+    </div>`;
+  });
+  h += '</div>';
+  $('#page').innerHTML = h;
+}
+
+/* ── 世界 ───────────────────────────────────────────── */
+function renderWorld(){
+  const tab = state.worldTab;
+  const tabs = [['energy','能源标记', ENERGY.length], ['accel','加速标记', ACCEL.length]];
+  let h = `<div class="toolbar">
+    <div class="seg">${tabs.map(([k,t,n])=>`<button class="${tab===k?'on':''}" data-act="rtab" data-t="${k}">${t}<span class="n">${n}</span></button>`).join('')}</div>
+    <span class="dim" style="font-size:.6rem">世界标记 · 由手杖手势添加/翻转；本页管理列表与档位</span>
+  </div>`;
+  if(tab === 'energy'){
+    const store = ENERGY.filter(e=>e.dir==='store').length;
+    const take = ENERGY.length - store;
+    const totalRf = ENERGY.reduce((s,e)=>s+e.rf, 0);
+    const list = ENERGY.map((e,i)=>({e,i})).filter(({e})=>state.energyFilter==='all' || e.dir===state.energyFilter);
+    h += `<div class="summary">
+      <div class="sitem"><small>能源池</small><b class="amber">19.2M RF</b></div>
+      <div class="sitem"><small>方向</small><b><span class="ok">存 ${store}</span> / <span class="red">取 ${take}</span></b></div>
+      <div class="sitem"><small>当前总速率</small><b>≈ ${fmt(totalRf)} RF/t</b></div>
+      <div class="sitem"><small>EU→RF 换算</small><b>1 : 4</b></div>
+      <span class="spacer"></span>
+      <button class="btn sm" data-act="goto-staff" data-m="2">手杖 · 设置电力</button>
+    </div>
+    <div class="toolbar">
+      <div class="seg">${[['all','全部'],['store','存'],['take','取']].map(([k,t])=>`<button class="${state.energyFilter===k?'on':''}" data-act="efilter" data-f="${k}">${t}</button>`).join('')}</div>
+      <span class="dim" style="font-size:.6rem">手杖右键机器第 1 次标记，第 2 次翻转方向，第 3 次取消；也可直接 ✕ 移除</span>
+    </div>
+    <div class="mlist">`;
+    list.forEach(({e,i})=>{
+      h += `<div class="mrow">
+        <span class="dir ${e.dir}">${e.dir==='store'?'存':'取'}</span>
+        <div class="mi"><div><b>${e.name}</b><span class="tag ${e.proto==='EU'?'cyan':'amber'}">${e.proto}</span></div>
+          <small>${e.dim} ${e.coords} · ${e.rate}${e.proto==='EU'?' · ≈ '+fmt(e.rf)+' RF/t':''}</small></div>
+        <button class="btn sm danger" data-act="remove-energy" data-i="${i}" title="取消标记">✕</button>
+      </div>`;
+    });
+    if(!list.length) h += '<div class="dim" style="padding:.6rem;font-size:.62rem">该方向下暂无标记。</div>';
+    h += '</div>';
+  } else {
+    const blocks = ACCEL.filter(a=>a.type==='block').length;
+    const load = ACCEL.reduce((s,a)=>s + a.cov * (a.rate - 1), 0);
+    h += `<div class="summary">
+      <div class="sitem"><small>全局加速</small><b><button class="tg ${state.accelOn?'on':''}" data-act="toggle-accel-global" style="vertical-align:middle"></button></b></div>
+      <div class="sitem"><small>标记</small><b>${ACCEL.length} <span class="dim">(${blocks} 区域 / ${ACCEL.length-blocks} 单体)</span></b></div>
+      <div class="sitem"><small>额外负载</small><b class="amber">${load} 次/t</b></div>
+      <div class="sitem"><small>档位</small><b>半径 ${RADIUS_STEPS.join('/')} · 倍率 ${RATE_STEPS[0]}~${RATE_STEPS[RATE_STEPS.length-1]}</b></div>
+      <span class="spacer"></span>
+      <button class="btn sm" data-act="goto-staff" data-m="4">手杖 · 加速</button>
+    </div>
+    <div class="toolbar"><span class="dim" style="font-size:.6rem">手杖切到「加速」：右键方块 = 区域标记 / 右键生物 = 单体标记；再点同一目标移除。时长在手杖页设。</span></div>
+    <div class="mlist">`;
+    ACCEL.forEach((a,i)=>{
+      const isBlock = a.type === 'block';
+      h += `<div class="mrow">
+        <span class="tag ${isBlock?'cyan':'amber'}">${isBlock?'区域':'单体'}</span>
+        <div class="mi"><div><b>${a.icon} ${a.name}</b></div>
+          <small>${a.coords} · 剩余 ${a.remain<0?'永久':a.remain+'s'} · 负载 ${a.cov*(a.rate-1)}/t</small></div>
+        <div class="mctl">
+          ${isBlock ? `<div class="stepper"><button class="btn sm" data-act="adj-radius" data-i="${i}" data-d="-1">−</button><span>${a.radius}格</span><button class="btn sm" data-act="adj-radius" data-i="${i}" data-d="1">＋</button></div>` : ''}
+          <div class="stepper"><button class="btn sm" data-act="adj-rate" data-i="${i}" data-d="-1">−</button><span>×${a.rate}</span><button class="btn sm" data-act="adj-rate" data-i="${i}" data-d="1">＋</button></div>
+          <button class="btn sm danger" data-act="remove-accel" data-i="${i}" title="移除加速标记">✕</button>
+        </div>
+      </div>`;
+    });
+    h += '</div>';
+  }
+  $('#page').innerHTML = h;
+}
+
+/* ── 手杖 ───────────────────────────────────────────── */
+function staffControls(){
+  const s = state.staff;
+  if(s.mode === 0){
+    return `<div class="gesture"><span class="kbd">左键</span><div><b>单块采掘</b><small>直接破坏方块，掉落进玩家背包（不进仓库）。受右侧「采掘基础」的精准/时运影响。</small></div></div>
+      <div class="gesture"><span class="kbd">右键生物</span><div><b>捕捉进设施产线</b><small>实体消失，同注册名产线合并 S+1；羊固化毛色，牛系触发 牛奶 ∞ 规则。</small></div></div>
+      <div class="help">普通模式是唯一能捕捉生物的模式；<b>Shift+右键</b> 切换其他模式。</div>`;
+  }
+  if(s.mode === 1){
+    return `<div class="paramrows">
+      <div class="prow"><b>范围</b>
+        <div class="stepper"><button class="btn sm" data-act="range-step" data-d="-1">−</button><span>${s.range}</span><button class="btn sm" data-act="range-step" data-d="1">＋</button></div>
+        <span class="dim">1 ~ 64 格</span></div>
+      <div class="prow"><b>形状</b>
+        <div class="seg">${SHAPES.map((n,i)=>`<button class="${s.shape===i?'on':''}" data-act="shape-set" data-v="${i}">${n}</button>`).join('')}</div></div>
+      <div class="prow"><b>挖法</b>
+        <div class="seg">${DIG_MODES.map((n,i)=>`<button class="${s.digmode===i?'on':''}" data-act="digmode-set" data-v="${i}">${n}</button>`).join('')}</div>
+        <span class="dim">${['同类型相邻连通（跟随）/ 形状内同类型','范围内同类型，不要求相邻','形状/范围内全部无 NBT 方块'][s.digmode]}</span></div>
+    </div>
+    <div class="help"><b>左键</b> 触发连锁；玩家移动即停止；掉落直入仓库；带 TE 的容器/机器自动跳过；每刻 128 块分帧。</div>`;
+  }
+  if(s.mode === 2){
+    return `<div class="gesture"><span class="kbd">右键机器 ×1</span><div><b>标记</b><small>识别 RF / EU 机器，自动判断方向（发电=存，耗电=取）。</small></div></div>
+      <div class="gesture"><span class="kbd">右键机器 ×2</span><div><b>翻转方向</b><small>存 ⇄ 取 互换。</small></div></div>
+      <div class="gesture"><span class="kbd">右键机器 ×3</span><div><b>取消标记</b><small>也可在 世界 · 能源标记 页点 ✕ 移除。</small></div></div>
+      <div class="help">世界内标记：<span class="ok">绿</span> = 存（机器→存储池），<span class="red">红</span> = 取（存储池→机器）；拆除方块自动取消。</div>`;
+  }
+  if(s.mode === 3){
+    return `<div class="gesture"><span class="kbd">右键任意处</span><div><b>整地</b><small>以脚下所在区块为界：脚平面以上无 NBT 方块全部清理并送入仓库；脚平面以下空气/水填入泥土直到基岩。</small></div></div>
+      <div class="help">保留容器与机器（带 TE 不动）；每刻扫 16 条 x 切片，不卡主线程；清理物按采掘基础（精准/时运）结算。</div>`;
+  }
+  return `<div class="paramrows">
+      <div class="prow"><b>加速时长</b>
+        <div class="stepper"><button class="btn sm" data-act="time-step" data-d="-1">−</button><input class="inp num" data-num="time" value="${s.time}" inputmode="numeric"><button class="btn sm" data-act="time-step" data-d="1">＋</button></div>
+        <span class="dim">秒 · -1 = 永久</span></div>
+      <div class="prow"><b>快捷</b>
+        <div class="seg">${[[-1,'永久'],[60,'60s'],[120,'120s'],[300,'300s']].map(([v,t])=>`<button class="${s.time===v?'on':''}" data-act="time-preset" data-v="${v}">${t}</button>`).join('')}</div></div>
+    </div>
+    <div class="gesture"><span class="kbd">右键方块</span><div><b>区域加速</b><small>以点击方块为中心标记区域；半径与倍率在 世界 · 加速标记 页调节。</small></div></div>
+    <div class="gesture"><span class="kbd">右键生物</span><div><b>单体加速</b><small>只加速该实体（计时器类，不动 AI/寻路）。</small></div></div>
+    <div class="help">再右键同一方块/生物 = 移除标记。</div>`;
+}
+function renderStaff(){
+  const s = state.staff;
+  const cur = modeById(s.mode);
+  let h = `<div class="modes">${MODES.map(m=>`<button class="mode ${s.mode===m.id?'on':''}" data-act="mode" data-m="${m.id}">
+    <span class="onmark"></span><span class="mno">MODE 0${m.id+1}</span><b>${m.name}</b><small>${m.tag}</small></button>`).join('')}</div>`;
+  h += `<div class="work-grid top">
+    <div class="panel">
+      <div class="panel-h"><b>模式 · ${cur.name}</b><span class="spacer"></span><span class="dim">游戏内 Shift+右键 循环切换</span></div>
+      <div class="panel-b mode-detail">${staffControls()}</div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><b>采掘基础</b><span class="dim">全局 · 所有模式共用</span></div>
+      <div class="panel-b">
+        <div class="srow"><div><b>精准采集</b><small>开启后时运等级无效；掉落走方块本体</small></div>
+          <button class="tg ${s.silk?'on':''}" data-act="toggle-silk"></button></div>
+        <div class="srow"><div><b>时运等级</b><small>0 ~ 255 · 影响普通/连锁/整地的掉落</small></div>
+          <div class="stepper"><button class="btn sm" data-act="fort-step" data-d="-1">−</button><input class="inp num" data-num="fortune" value="${s.fortune}" ${s.silk?'disabled':''}><button class="btn sm" data-act="fort-step" data-d="1">＋</button></div></div>
+        <div class="desc" style="margin-top:.45rem">修改立即整体提交手杖配置；客户端镜像与物品名后缀同步更新。</div>
+      </div>
+    </div>
+  </div>`;
+  if(s.mode === 2) h += `<div class="toolbar"><button class="btn" data-act="goto-world" data-t="energy">→ 打开能源标记列表</button><span class="dim" style="font-size:.6rem">当前 ${ENERGY.length} 个标记</span></div>`;
+  if(s.mode === 4) h += `<div class="toolbar"><button class="btn" data-act="goto-world" data-t="accel">→ 打开加速标记列表</button><span class="dim" style="font-size:.6rem">当前 ${ACCEL.length} 个标记</span></div>`;
+  const refs = [
+    [0,'单块采掘（掉落进背包）','右键生物 = 捕捉进设施','唯一可捕捉生物的模式'],
+    [1,'形状范围连锁（掉落进仓库）','—','移动即停 · 跳过 TE · 128 块/刻'],
+    [2,'单块采掘','右键机器 = 标记 / 翻转 / 取消','绿 = 存 · 红 = 取'],
+    [3,'单块采掘','右键任意处 = 清上填下','脚下区块 · 保留容器 / TE'],
+    [4,'单块采掘','右键方块 = 区域 · 生物 = 单体','半径 / 倍率在 世界 · 加速 页']
+  ];
+  h += `<div class="panel"><div class="panel-h"><b>五态手势速查</b><span class="spacer"></span><span class="dim">左键行为 · 右键行为 · 注意</span></div>
+    <div class="panel-b reftable">
+      <div class="rrow rhead"><span>模式</span><span>左键</span><span>右键</span><span>说明</span></div>
+      ${refs.map(r=>`<div class="rrow ${s.mode===r[0]?'on':''}"><b>${MODES[r[0]].name}</b><span>${r[1]}</span><span>${r[2]}</span><span>${r[3]}</span></div>`).join('')}
+    </div></div>`;
+  $('#page').innerHTML = h;
+}
+
+/* ── 设置 ───────────────────────────────────────────── */
+function renderSettings(){
+  const s = state.storage, e = state.ench;
+  const h = `<div class="setgrid">
+    <div class="panel">
+      <div class="panel-h"><b>存取策略</b><span class="tag amber">实时切换</span></div>
+      <div class="panel-b">
+        <div class="srow"><div><b>旅途模式</b><small>取出物品 / 流体 / 资源不扣库存</small></div>
+          <button class="tg ${s.journey?'on':''}" data-act="toggle-journey"></button></div>
+        <div class="srow"><div><b>NBT 物品也免扣</b><small>默认带 NBT / 附魔物品照常扣除；开启后一并保留</small></div>
+          <button class="tg ${state.keepNbt?'on':''}" data-act="toggle-keepnbt"></button></div>
+        <div class="desc">对应配置键 journey.enabled / journey.keepNbtEnch；本原型演示可在终端内直接切换。</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><b>附魔</b><span class="tag amber">实时切换</span></div>
+      <div class="panel-b">
+        <div class="srow"><div><b>上限等级</b><small>开 = 遵守附魔自身游戏上限；关 = 最高可输入 255</small></div>
+          <button class="tg ${e.limit?'on':''}" data-act="toggle-limit"></button></div>
+        <div class="srow"><div><b>适配筛选</b><small>放入目标物品时只列出可应用附魔（互斥项仍显示并标红）</small></div>
+          <button class="tg ${e.adaptive?'on':''}" data-act="toggle-adaptive"></button></div>
+        <div class="desc">对应配置键 ench.limitLevels 与客户端适配上开关。</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><b>能源</b><span class="tag">wheelchair.cfg</span></div>
+      <div class="panel-b">
+        <div class="kv"><span>EU → RF 换算</span><b class="amber">× 4</b></div>
+        <div class="kv"><span>能源池</span><b>RF（旧 EU 存量已按 ×4 合并）</b></div>
+        <div class="desc">修改 energy.euToRf 后重载；能源页与加速/能源标记速率按此折算。</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><b>设施</b><span class="tag">wheelchair.cfg</span></div>
+      <div class="panel-b">
+        <div class="kv"><span>结算周期</span><b>10 秒 (200 tick)</b></div>
+        <div class="kv"><span>生长库存上限 S</span><b>64</b></div>
+        <div class="kv"><span>击杀预算</span><b>64 / tick（超出顺延）</b></div>
+        <div class="desc">对应 facility.periodSeconds / facility.cap；设施页筛选与手势不变。</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><b>存储</b><span class="tag">wheelchair.cfg</span></div>
+      <div class="panel-b">
+        <div class="kv"><span>物品种类</span><b>1,284 / 100,000</b></div>
+        <div class="kv"><span>NBT 原型占用</span><b>412 / 1,024 KB</b></div>
+        <div class="bar sm"><i style="width:40%"></i></div>
+        <div class="kv"><span>单项 NBT 上限</span><b>4 KB</b></div>
+        <div class="desc">对应 storage.maxProtoItemKB / protoBudgetKB；超预算的存入会显式失败而非静默丢弃。</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><b>接口与操作</b></div>
+      <div class="panel-b">
+        <div class="srow"><div><b>AE2 存储桥</b><small>轮椅存储单元 wheelchair:ae_cell</small></div><span class="tag ok">● 已连接</span></div>
+        <div class="srow"><div><b>终端快捷键</b><small>在游戏内打开 / 关闭轮椅终端</small></div><span class="kbd">O</span></div>
+        <div class="srow"><div><b>手杖切换模式</b><small>任意处（含空中）循环五态</small></div><span class="kbd">Shift + 右键</span></div>
+        <div class="desc">AE2 缺席时桥自动跳过，不影响其他页面。</div>
+      </div>
+    </div>
+  </div>`;
+  $('#page').innerHTML = h;
+}
+
+/* ── 页面表 ───────────────────────────────────────────── */
+const PAGES = {
+  storage:{ title:'仓库', sub:'物品存取 · 资源账本 · 背包', render:renderStorage, hints:HINTS.storage },
+  workshop:{ title:'工坊', sub:'合成 · 拆解 · 附魔', render:renderWorkshop, hints:HINTS.workshop },
+  facility:{ title:'设施', sub:'种植 / 牧场 / 刷怪塔 · 统一产线表', render:renderFacility, hints:HINTS.facility },
+  world:{ title:'世界', sub:'能源标记 · 加速标记', render:renderWorld, hints:HINTS.world },
+  staff:{ title:'手杖', sub:'五模式选择 · 参数按模式展开', render:renderStaff, hints:HINTS.staff },
+  settings:{ title:'设置', sub:'实时开关 · 配置项 · 接口状态', render:renderSettings, hints:HINTS.settings }
+};
+
+/* ── 动作 ───────────────────────────────────────────── */
+const ACTIONS = {
+  nav(el){ state.page = el.dataset.page; render(); },
+  close(){ toast('按 O 可随时开关终端（原型示意）'); },
+
+  /* 仓库 */
+  sel(el){
+    const id = el.dataset.id, now = Date.now();
+    if(state.storage.sel === id && now - (state._lastSel || 0) < 350 && !state._selTook){ state._selTook = true; ACTIONS.take(); return; }
+    state._lastSel = now; state._selTook = false; state.storage.sel = id; render();
+  },
+  filter(el){ state.storage.filter = el.dataset.f; if(state.storage.filter === 'res') state.storage.sel = RES[0].id; render(); },
+  sort(){
+    const order = ['name','count','type','insert'];
+    state.storage.sort = order[(order.indexOf(state.storage.sort) + 1) % order.length];
+    render();
+  },
+  'sort-dir'(){ state.storage.asc = !state.storage.asc; render(); },
+  take(){
+    const st = state.storage;
+    const item = ITEMS.find(i=>i.id===st.sel);
+    const res = RES.find(r=>r.id===st.sel);
+    if(res){ toast(`已取出 1,000 ${res.unit || res.uid}（资源账本 · 原型示意）`); return; }
+    if(!item) return;
+    if(item.count === Infinity){ toast(`${item.n} 库存 ∞，取出不扣`); return; }
+    const n = Math.min(64, item.count);
+    if(n <= 0){ toast(`${item.n} 已空`); return; }
+    if(st.journey){ toast(`旅途模式：取出 ${n}× ${item.n}（库存保持 ${fmt(item.count)}）`); return; }
+    item.count -= n;
+    toast(`已取出 ${n}× ${item.n}（剩余 ${fmt(item.count)}）`);
+    render();
+  },
+  'take-all'(){
+    const st = state.storage;
+    const item = ITEMS.find(i=>i.id===st.sel);
+    const res = RES.find(r=>r.id===st.sel);
+    if(res){ toast(`已取出全部 ${res.n}（原型示意）`); return; }
+    if(!item) return;
+    if(item.count === Infinity){ toast(`${item.n} 库存 ∞，全部取出不扣`); return; }
+    if(item.count <= 0){ toast(`${item.n} 已空`); return; }
+    const n = item.count;
+    if(st.journey){ toast(`旅途模式：取出全部 ${fmt(n)}× ${item.n}（库存保持）`); return; }
+    item.count = 0;
+    toast(`已取出全部 ${fmt(n)}× ${item.n}`);
+    render();
+  },
+  deposit(){
+    const st = state.storage;
+    const item = ITEMS.find(i=>i.id===st.sel);
+    if(!item){ toast('资源账本由系统记账，无需存入'); return; }
+    if(item.count === Infinity){ toast(`${item.n} 库存 ∞，不再增加`); return; }
+    item.count += 64;
+    toast(`已存入 64× ${item.n}（现有 ${fmt(item.count)}）`);
+    render();
+  },
+  'toggle-journey'(){ state.storage.journey = !state.storage.journey; toast(state.storage.journey?'旅途模式：开启（取出不扣）':'旅途模式：关闭'); render(); },
+
+  /* 工坊 */
+  wtab(el){ state.workshopTab = el.dataset.t; render(); },
+  'craft-prev'(){ state.craftIdx = (state.craftIdx + CRAFT.length - 1) % CRAFT.length; render(); },
+  'craft-next'(){ state.craftIdx = (state.craftIdx + 1) % CRAFT.length; render(); },
+  'craft-pick'(el){ state.craftIdx = +el.dataset.i; render(); },
+  'craft-once'(){ toast(`合成 ${CRAFT[state.craftIdx].name} ×1 → 背包`); },
+  'craft-batch'(){ toast(`批量合成 ${CRAFT[state.craftIdx].name} ×4,160（材料已扣）`); },
+  'decon-prev'(){ state.deconIdx = (state.deconIdx + DECON.length - 1) % DECON.length; render(); },
+  'decon-next'(){ state.deconIdx = (state.deconIdx + 1) % DECON.length; render(); },
+  'decon-all'(){ toast(`全部收下：${DECON[state.deconIdx].outs.map(o=>o.n+'×'+o.cnt).join('、')}`); },
+  'decon-once'(){ toast('已收 1 份拆解产物'); },
+  'xp-dep'(){ state.ench.xp += 100; toast('已存入 1 级经验（+100 点）'); render(); },
+  'xp-wdr'(){ if(state.ench.xp < 100){ toast('存储经验不足 1 级'); return; } state.ench.xp -= 100; toast('已取出 1 级经验'); render(); },
+  'xp-all'(){ const n = state.ench.xp; state.ench.xp = 0; toast(`已取出全部经验：${fmt(n)} 点`); render(); },
+  'ench-step'(el){
+    const e = ECH.find(x=>x.name===el.dataset.name); if(!e) return;
+    const d = +el.dataset.d;
+    let v = enchLevel(e) + d;
+    v = Math.max(0, Math.min(enchMax(e), v));
+    if(v === e.cur) delete state.ench.staged[e.name]; else state.ench.staged[e.name] = v;
+    render();
+  },
+  'ench-revert'(el){ delete state.ench.staged[el.dataset.name]; render(); },
+  'toggle-limit'(){ state.ench.limit = !state.ench.limit; if(state.ench.limit){ for(const e of ECH){ const v = state.ench.staged[e.name]; if(v !== undefined && v > e.max){ if(e.max === e.cur) delete state.ench.staged[e.name]; else state.ench.staged[e.name] = e.max; } } } render(); },
+  'toggle-adaptive'(){ state.ench.adaptive = !state.ench.adaptive; render(); },
+  'apply-ench'(){
+    const { changes, total } = enchSummary();
+    if(!changes.length){ toast('没有待应用的改动'); return; }
+    if(state.ench.xp < total){ toast('经验不足，无法应用'); return; }
+    const names = changes.map(e=>`${e.name} ${roman(state.ench.staged[e.name])}`).join(' · ');
+    changes.forEach(e=>{ e.cur = state.ench.staged[e.name]; });
+    state.ench.staged = {};
+    state.ench.xp -= total;
+    toast(`附魔已应用：${names} · 消耗 ${total} 点经验`);
+    render();
+  },
+
+  /* 设施 */
+  ftab(el){ state.facilityTab = el.dataset.t; render(); },
+  'harvest-line'(el){
+    const l = FACILITY[+el.dataset.i]; if(!l || l.error) return;
+    l.prog = 0;
+    toast(`已结算：${l.name} ×${Math.max(1,l.S)} → 仓库`);
+    render();
+  },
+  'harvest-all'(){
+    let n = 0;
+    FACILITY.forEach(l=>{ if(!l.error && l.on && l.prog >= 100){ l.prog = 0; n++; } });
+    if(!n){ toast('没有可收获的产线'); return; }
+    toast(`一键收获 ${n} 条产线 → 仓库`);
+    render();
+  },
+  'toggle-line'(el){ const l = FACILITY[+el.dataset.i]; if(!l) return; l.on = !l.on; toast(`${l.name}：${l.on?'继续运转':'已暂停'}`); render(); },
+  'retry-line'(el){ const l = FACILITY[+el.dataset.i]; if(!l) return; l.error = null; l.prog = 0; l.on = true; toast(`${l.name}：已重新采样并加入队列`); render(); },
+  'remove-line'(el){ const i = +el.dataset.i; const l = FACILITY[i]; if(!l) return; FACILITY.splice(i,1); toast(`已移除产线：${l.name}`); render(); },
+
+  /* 世界 */
+  rtab(el){ state.worldTab = el.dataset.t; render(); },
+  efilter(el){ state.energyFilter = el.dataset.f; render(); },
+  'remove-energy'(el){ const i = +el.dataset.i; const m = ENERGY[i]; if(!m) return; ENERGY.splice(i,1); toast(`已取消标记：${m.name}`); render(); },
+  'toggle-accel-global'(){ state.accelOn = !state.accelOn; toast(`全局加速：${state.accelOn?'开启':'关闭'}`); render(); },
+  'adj-radius'(el){ const a = ACCEL[+el.dataset.i]; if(!a) return; const d = +el.dataset.d; a.radius = stepIn(RADIUS_STEPS, a.radius, d); render(); },
+  'adj-rate'(el){ const a = ACCEL[+el.dataset.i]; if(!a) return; const d = +el.dataset.d; a.rate = stepIn(RATE_STEPS, a.rate, d); render(); },
+  'remove-accel'(el){ const i = +el.dataset.i; const a = ACCEL[i]; if(!a) return; ACCEL.splice(i,1); toast(`已移除加速标记：${a.name}`); render(); },
+  'goto-staff'(el){ state.page = 'staff'; state.staff.mode = +el.dataset.m; render(); },
+  'goto-world'(el){ state.page = 'world'; state.worldTab = el.dataset.t || 'energy'; render(); },
+
+  /* 手杖 */
+  mode(el){ state.staff.mode = +el.dataset.m; toast('手杖模式：' + modeById(state.staff.mode).name); render(); },
+  'toggle-silk'(){ state.staff.silk = !state.staff.silk; toast(`精准采集：${state.staff.silk?'开（时运无效）':'关'}`); render(); },
+  'fort-step'(el){ state.staff.fortune = Math.max(0, Math.min(255, state.staff.fortune + (+el.dataset.d))); render(); },
+  'range-step'(el){ state.staff.range = Math.max(1, Math.min(64, state.staff.range + (+el.dataset.d))); render(); },
+  'shape-set'(el){ state.staff.shape = +el.dataset.v; render(); },
+  'digmode-set'(el){ state.staff.digmode = +el.dataset.v; render(); },
+  'time-step'(el){ state.staff.time = Math.max(-1, Math.min(86400, state.staff.time + (+el.dataset.d))); render(); },
+  'time-preset'(el){ state.staff.time = +el.dataset.v; toast(`加速时长：${state.staff.time < 0 ? '永久' : state.staff.time + ' 秒'}`); render(); },
+
+  /* 设置 */
+  'toggle-keepnbt'(){ state.keepNbt = !state.keepNbt; toast(`NBT 物品免扣：${state.keepNbt?'开启':'关闭'}`); render(); }
+};
+
+/* ── 事件委托 ─────────────────────────────────────────── */
+document.addEventListener('click', e=>{
+  const el = e.target.closest('[data-act]');
+  if(!el) return;
+  const fn = ACTIONS[el.dataset.act];
+  if(fn) fn(el, e);
+});
+document.addEventListener('change', e=>{
+  const el = e.target;
+  if(el.dataset.num === 'fortune'){
+    const v = parseInt(el.value, 10);
+    state.staff.fortune = isNaN(v) ? 0 : Math.max(0, Math.min(255, v));
+    render();
+    return;
+  }
+  if(el.dataset.num === 'time'){
+    const v = parseInt(el.value, 10);
+    state.staff.time = isNaN(v) ? 120 : Math.max(-1, Math.min(86400, v));
+    render();
+    return;
+  }
+  if(el.dataset.ench){
+    const e = ECH.find(x=>x.name === el.dataset.ench);
+    if(!e) return;
+    let v = parseInt(el.value, 10);
+    if(isNaN(v)) v = 0;
+    v = Math.max(0, Math.min(enchMax(e), v));
+    if(v === e.cur) delete state.ench.staged[e.name]; else state.ench.staged[e.name] = v;
+    render();
+  }
+});
+
+/* ── 启动 ─────────────────────────────────────────────── */
+function render(){
+  renderRail();
+  renderTopStats();
+  const pg = PAGES[state.page];
+  $('#pg-title').textContent = pg.title;
+  $('#pg-sub').textContent = pg.sub;
+  pg.render();
+  $('#hints').innerHTML = pg.hints;
+}
+render();
+</script>
+</body>
+</html>

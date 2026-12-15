@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>轮椅Mod 终端 · 牧场</title>
+<link rel="stylesheet" href="common.css">
+<style>
+body { width:auto; min-width:0; }
+#cap, #cap2 { position:static; }
+#bar { position:relative; margin:8px auto 0; height:20px; }
+#scr { position:relative; margin:8px auto 0; background:#1a1a1a; border:1px solid #555; }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="scr"></div>
+<div class="cap" id="cap"></div>
+<div class="cap" id="cap2">计时器范式 · 按周期自动产出 → 自动入存储 · 左键格 = 收获 · 格角数字 = 可收份数 · 黄框 = 可收获</div>
+<script src="sim.js"></script>
+<script>
+var F=[ ['牛',180,'生牛肉×2 皮革×1',.4,1,'#8a5e3b'],['猪',150,'生猪排×2',1,1,'#e0a0a0'],['鸡',90,'生鸡肉×1 羽毛×2 蛋×1',.7,1,'#d8d0c0'],['羊(白)',200,'羊毛×1 生羊肉×1',.15,1,'#e0e0e0'],['羊(黑)',200,'羊毛×1 生羊肉×1',0,0,'#4a4a4a'],['兔',120,'生兔肉×1 兔子皮×1',.55,1,'#d0c0a0'],['蘑菇牛',240,'蘑菇煲×1',.88,1,'#c04040'] ];
+CUR='ranch';
+mount(function(L,Y){
+  var cells=F.map(function(f){
+    var ready=f[3]>=1, on=f[4];
+    return [f[5], 1, f[0]+' · 周期'+f[1]+'s · 产物 '+f[2]+' · '+(!on?'已暂停':ready?'可收获':Math.ceil(f[1]*(1-f[3]))+'s 后成熟'), on&&ready];
+  });
+  var title='牧场 '+F.length+' 种 · 可收 '+(function(){var s=0;F.forEach(function(f){if(f[4]&&f[3]>=1)s++;});return s;})()+' · 左键格 = 收获';
+  return slotBody(L,Y,title,cells);
+},'inv');
+</script>
+</body>
+</html>

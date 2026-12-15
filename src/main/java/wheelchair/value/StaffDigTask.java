@@ -46,8 +46,12 @@ public class StaffDigTask {
     /** true = drops into storage (chain mode); false = into the player's
      *  inventory, spilling on the ground when full (single-block mode) */
     private final boolean toStorage;
+    /** uids touched this tick, broadcast to GUI mirrors so counts stay fresh */
+    private final java.util.LinkedHashSet<String> dirtyUids = new java.util.LinkedHashSet<String>();
 
     private static final Map<UUID, StaffDigTask> ACTIVE = new HashMap<UUID, StaffDigTask>();
+    /** frame-sliced land-level jobs (整地): 16 x-slices per chunk, one slice per tick */
+    private static final List<LandJob> LANDS = new ArrayList<LandJob>();
 
     /** public no-arg: FML's ASM event bus needs a constructible named class */
     public StaffDigTask() {
@@ -96,6 +100,85 @@ public class StaffDigTask {
                 if (t.tick()) it.remove();
             }
         }
+        synchronized (LANDS) {
+            Iterator<LandJob> li = LANDS.iterator();
+            while (li.hasNext()) {
+                try {
+                    if (li.next().tick()) li.remove();
+                } catch (Throwable t) {
+                    cpw.mods.fml.common.FMLLog.warning("[wheelchair] land-level job failed: %s",
+                            new Object[]{String.valueOf(t)});
+                    li.remove();
+                }
+            }
+        }
+    }
+
+    /** start a frame-sliced 整地 job (16 x-slices, one per tick) */
+    public static void startLand(EntityPlayerMP p, World world) {
+        StaffProfile prof = StaffProfile.get(world);
+        StaffProfile snap = new StaffProfile("snap");
+        snap.silk = prof.silk;
+        snap.fortune = prof.fortune;
+        int cx = ((int) Math.floor(p.posX)) >> 4;
+        int cz = ((int) Math.floor(p.posZ)) >> 4;
+        int baseY = (int) Math.floor(p.posY);
+        synchronized (LANDS) {
+            LANDS.add(new LandJob(p, world, cx * 16, cz * 16, baseY, snap));
+        }
+    }
+
+    /** 整地 (top mode 3), frame-sliced: one 16-wide x-slice per tick, then the
+     *  cleared blocks go through the normal StaffDigTask (drops into storage). */
+    private static final class LandJob {
+        private final EntityPlayerMP player;
+        private final World world;
+        private final int x0, z0, baseY;
+        private final StaffProfile snap;
+        private final List<int[]> clear = new ArrayList<int[]>();
+        private int xi;
+        private int filled;
+
+        LandJob(EntityPlayerMP player, World world, int x0, int z0, int baseY, StaffProfile snap) {
+            this.player = player;
+            this.world = world;
+            this.x0 = x0;
+            this.z0 = z0;
+            this.baseY = baseY;
+            this.snap = snap;
+        }
+
+        boolean tick() {
+            if (player.isDead || player.worldObj != world) return true;
+            int xx = x0 + xi;
+            for (int zz = z0; zz < z0 + 16; zz++) {
+                for (int y = baseY; y <= 255; y++) {
+                    Block b = world.getBlock(xx, y, zz);
+                    if (b == null || b.isAir(world, xx, y, zz)) continue;
+                    if (world.getTileEntity(xx, y, zz) != null) continue; // 保容器/机器
+                    clear.add(new int[]{xx, y, zz});
+                }
+                for (int y = baseY - 1; y >= 0; y--) {
+                    Block b = world.getBlock(xx, y, zz);
+                    if (b.isAir(world, xx, y, zz)
+                            || b == Blocks.water || b == Blocks.flowing_water) {
+                        world.setBlock(xx, y, zz, Blocks.dirt);
+                        filled++;
+                    }
+                }
+            }
+            xi++;
+            if (xi < 16) return false;
+            if (!clear.isEmpty()) {
+                StaffDigTask.start(player,
+                        new ListCells(world, clear, (int) Math.floor(player.posX), baseY,
+                                (int) Math.floor(player.posZ), false),
+                        snap, true);
+            }
+            player.addChatMessage(new net.minecraft.util.ChatComponentText(
+                    "\u00a7a整地: 填充 " + filled + " 格 · 清理 " + clear.size() + " 块(掉落入存储)"));
+            return true;
+        }
     }
 
     /** @return true when finished/cancelled */
@@ -108,12 +191,20 @@ public class StaffDigTask {
         }
         for (int i = 0; i < PER_TICK; i++) {
             if (!cells.hasNext()) {
-                wheelchair.network.StorageNet.broadcast(player, st, "xp");
+                flushBroadcast();
                 return true;
             }
             mineOne(cells.next());
         }
+        flushBroadcast();
         return false;
+    }
+
+    private void flushBroadcast() {
+        for (Iterator<String> it = dirtyUids.iterator(); it.hasNext(); ) {
+            wheelchair.network.StorageNet.broadcast(player, st, it.next());
+            it.remove();
+        }
     }
 
     private void mineOne(int[] pos) {
@@ -121,7 +212,7 @@ public class StaffDigTask {
         if (y < 0 || y > 255) return;
         Block b = world.getBlock(x, y, z);
         if (b == null || b.isAir(world, x, y, z)) return;
-        if (snap.mode == 2 && world.getTileEntity(x, y, z) != null) return; // 挖空保容器
+        if (world.getTileEntity(x, y, z) != null) return; // 保容器/机器: 挖方块会连箱内物品一起销毁
         List<ItemStack> drops = new ArrayList<ItemStack>();
         if (snap.silk) {
             ItemStack s = silkDrop(b, world.getBlockMetadata(x, y, z));
@@ -133,7 +224,13 @@ public class StaffDigTask {
         for (ItemStack d : drops) {
             if (d == null || d.stackSize <= 0) continue;
             if (toStorage) {
-                st.deposit(d);
+                String err = st.deposit(d);
+                if (err == null) {
+                    dirtyUids.add(StorageData.uidOf(d));
+                } else {
+                    // never eat a player's items: storage rejected (NBT budget/cap) -> drop on ground
+                    player.dropPlayerItemWithRandomChoice(d, false);
+                }
             } else {
                 // single-block mode: normal mining feel — into the inventory,
                 // spill on the ground when full
@@ -157,14 +254,14 @@ public class StaffDigTask {
     private static java.lang.reflect.Method SILK_DROP;
 
     /** Block.createStackedBlock is PROTECTED — call by reflection, dev name first
-     *  then the srg name (aji/j per joined.srg) for the obf production env */
+     *  then the SRG name func_149644_j (mcp-srg.srg verified) for the production env */
     private static ItemStack silkDrop(Block b, int meta) {
         try {
             if (SILK_DROP == null) {
                 try {
                     SILK_DROP = Block.class.getDeclaredMethod("createStackedBlock", int.class);
                 } catch (NoSuchMethodException e) {
-                    SILK_DROP = Block.class.getDeclaredMethod("j", int.class); // aji/j: short obf name
+                    SILK_DROP = Block.class.getDeclaredMethod("func_149644_j", int.class); // SRG name
                 }
                 SILK_DROP.setAccessible(true);
             }

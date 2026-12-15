@@ -31,6 +31,9 @@ public class StorageProtos extends WorldSavedData {
     public StorageProtos(String name) { super(name); }
 
     public static StorageProtos get(World world) {
+        // perWorldStorage is per-dimension: always use the overworld copy
+        net.minecraft.world.World w0 = net.minecraftforge.common.DimensionManager.getWorld(0);
+        if (w0 != null) world = w0;
         StorageProtos d = (StorageProtos) world.perWorldStorage.loadData(StorageProtos.class, NAME);
         if (d == null) {
             d = new StorageProtos();
@@ -98,8 +101,10 @@ public class StorageProtos extends WorldSavedData {
                 long size = e.hasKey("s") ? Math.max(0, e.getLong("s")) : Math.max(0, measuredSize(p));
                 protos.put(uid, p);
                 totalBytes += size;
-            } catch (Throwable ignored) {
-                // one bad entry must not kill the rest
+            } catch (Throwable t) {
+                // one bad entry must not kill the rest — but say so
+                cpw.mods.fml.common.FMLLog.warning("[wheelchair] proto entry #%s dropped on load: %s",
+                        new Object[]{Integer.valueOf(i), String.valueOf(t)});
             }
         }
     }
@@ -116,8 +121,10 @@ public class StorageProtos extends WorldSavedData {
                 e.setTag("p", p);
                 e.setLong("s", Math.max(0, measuredSize(en.getValue())));
                 list.appendTag(e);
-            } catch (Throwable ignored) {
-                // unserializable proto: skip it, keep the rest of the file valid
+            } catch (Throwable t) {
+                // unserializable proto: skip it, keep the rest of the file valid — but say so
+                cpw.mods.fml.common.FMLLog.warning("[wheelchair] proto uid=%s dropped on save: %s",
+                        new Object[]{en.getKey(), String.valueOf(t)});
             }
         }
         nbt.setTag("protos", list);

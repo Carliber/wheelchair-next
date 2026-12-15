@@ -43,6 +43,20 @@ public class WheelchairMixinPlugin implements IMixinConfigPlugin {
                     new Object[]{mixinClassName});
             return false;
         }
+        // compat-layer mixins are built by the standalone javac chain without
+        // reobfuscation and without the mixin AP: their vanilla member names
+        // stay MCP-named, which fails HARD in production (first @Shadow throws
+        // InvalidMixinException and kills the target class loader — seen with
+        // ContainerWorkbench taking down Mekanism/MineTweaker3 with it).
+        // Dev (deobfuscated) environments keep them; production skips until
+        // the compat chain gains reobf + refmap generation.
+        if (mixinClassName.startsWith("wheelchair.compat.mixins.")
+                && !Boolean.TRUE.equals(Launch.blackboard.get("fml.deobfuscatedEnvironment"))) {
+            cpw.mods.fml.relauncher.FMLRelaunchLog.info(
+                    "[wheelchair] compat mixin %s skipped in production: compat jar is not reobfuscated (dev-only)",
+                    new Object[]{mixinClassName});
+            return false;
+        }
         return true;
     }
 

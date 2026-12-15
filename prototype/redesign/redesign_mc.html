@@ -1,0 +1,1413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>轮椅终端 · MC 原生风可落码原型</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#2c2c2c;color:#e0e0e0;font-family:"Courier New",monospace}
+body{padding:8px 0 24px}
+#bar{width:min(1180px,96vw);margin:0 auto;display:flex;gap:4px;flex-wrap:wrap;align-items:center;min-height:20px}
+.cbtn{font-family:inherit;font-size:11px;color:#e0e0e0;cursor:pointer;padding:2px 8px;line-height:14px;
+  background:linear-gradient(#6b6b6b,#707070 40%,#565656);border:1px solid #030303;box-shadow:inset 0 1px 0 #aaa}
+.cbtn:hover{background:linear-gradient(#bec7ff,#808ac1 40%,#5c669d);color:#ffffa0}
+#scrwrap{width:fit-content;max-width:96vw;margin:8px auto 0;overflow:auto;padding-bottom:2px}
+#scr{position:relative;background:#1a1a1a;outline:1px solid #555}
+.cap{width:min(1180px,96vw);margin:7px auto 0;font-size:11px;line-height:1.6;color:#888;text-align:center}
+.notes{width:min(1180px,96vw);margin:14px auto 0;padding-top:10px;border-top:1px solid #444;color:#999;font-size:12px;line-height:1.65}
+.notes h2{margin:0 0 6px;font-size:13px;color:#ddd;font-weight:normal}
+.notes .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.notes .card{background:#262626;border:1px solid #3c3c3c;padding:6px 8px}
+.notes .card b{display:block;color:#e0e0e0;margin-bottom:2px;font-weight:normal}
+.notes .foot{margin:8px 0 0;color:#777;font-size:11px}
+@media(max-width:800px){.notes .grid{grid-template-columns:1fr}}
+
+/* ==== 逻辑画布: 1px = 1 GUI px, 外层按 z 倍缩放 ==== */
+.gui{position:absolute;left:0;top:0;background:#1a1a1a;display:flex;
+  font-family:"Courier New","Songti SC",monospace;font-size:8px;line-height:9px;color:#404040;
+  -webkit-font-smoothing:none;text-rendering:optimizeSpeed}
+.gui *{box-sizing:border-box;margin:0;padding:0}
+.gui ::-webkit-scrollbar{width:6px;height:6px}
+.gui ::-webkit-scrollbar-track{background:#8b8b8b;border-left:1px solid #373737}
+.gui ::-webkit-scrollbar-thumb{background:#c6c6c6;border:1px solid;border-color:#fff #555 #555 #fff}
+.gui .wide-only{display:none}
+.gui.wide .wide-only{display:flex}
+.gui.wide .comp-only{display:none}
+
+/* 左侧栏 26px (与原版 GuiStoragePage 同宽) */
+.rail{width:26px;flex:none;background:#8b8b8b;box-shadow:inset 1px 1px 0 #fff,inset -1px -1px 0 #555;
+  padding:2px 0;display:flex;flex-direction:column;align-items:center;gap:1px}
+.rtab{width:24px;height:15px;border:1px solid;border-color:#fff #555 #555 #fff;background:#8b8b8b;
+  color:#e0e0e0;text-shadow:1px 1px 0 #3f3f3f;font:inherit;font-size:8px;line-height:13px;text-align:center;cursor:pointer;padding:0}
+.rtab:hover{background:#9c9c9c}
+.rtab.on{background:#c6c6c6;color:#303030;text-shadow:none}
+.rail-foot{margin-top:auto;font-size:7px;line-height:9px;color:#404040;padding-bottom:1px}
+
+.main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:2px;padding:2px}
+.topbar{flex:none;height:13px;background:#c6c6c6;border:1px solid #030303;box-shadow:inset 1px 1px 0 #fff,inset -1px -1px 0 #555;
+  display:flex;align-items:center;gap:3px;padding:0 2px 0 3px;font-size:8px;line-height:9px;white-space:nowrap;overflow:hidden}
+.gui.wide .topbar{height:15px}
+.topbar b{color:#303030;font-weight:normal}
+.tstat{color:#555555;white-space:nowrap}
+.tstat b{color:#303030}
+.grow{flex:1;min-width:0}
+.closeb{width:11px;height:11px;line-height:9px;font-size:7px;padding:0}
+.page{flex:1;min-height:0;display:flex;flex-direction:column;gap:2px;overflow:hidden}
+.hints{flex:none;height:11px;line-height:10px;font-size:8px;color:#a0a0a0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}
+
+/* 面板 / 按钮 / 控件 */
+.panel{background:#c6c6c6;border:1px solid #030303;box-shadow:inset 1px 1px 0 #fff,inset -1px -1px 0 #555;min-width:0}
+.panel-h{display:flex;align-items:center;gap:3px;padding:1px 3px;border-bottom:1px solid #999;color:#303030;font-size:8px;line-height:9px;background:rgba(0,0,0,.05)}
+.btn{font-family:inherit;font-size:8px;line-height:10px;color:#e0e0e0;cursor:pointer;padding:0 3px;height:12px;
+  background:linear-gradient(#6b6b6b,#707070 40%,#565656);border:1px solid #030303;box-shadow:inset 0 1px 0 #aaa;white-space:nowrap}
+.btn:hover{background:linear-gradient(#bec7ff,#808ac1 40%,#5c669d);color:#ffffa0}
+.btn.on{background:#c6c6c6;box-shadow:none;color:#404040;cursor:default}
+.btn.s{height:11px;line-height:9px;padding:0 2px;font-size:7.5px}
+.btn.s.rare{color:#ffffa0}
+.btn.s.hot{color:#ffff55;text-shadow:1px 1px 0 #3f3f15}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.input{background:#000;border:1px solid #a0a0a0;color:#e0e0e0;font-family:inherit;font-size:8px;line-height:9px;height:11px;padding:0 2px;outline:none;min-width:0}
+.input:focus{border-color:#fff}
+.input.num{width:22px;height:10px;line-height:8px;font-size:8px;text-align:center;color:#ffff55;padding:0}
+.tag{display:inline-block;font-size:7px;line-height:9px;padding:0 2px;border:1px solid #8a8a8a;background:rgba(0,0,0,.06);color:#404040;vertical-align:middle}
+.tag.rare{color:#ffff55;text-shadow:1px 1px 0 #3f3f15;border-color:#a89838;background:rgba(0,0,0,.28)}
+.tag.hot{color:#ff8888;text-shadow:1px 1px 0 #3f1515;border-color:#a05050;background:rgba(0,0,0,.22)}
+.dim{color:#555555}.g{color:#303030}.hot{color:#ff5555;text-shadow:1px 1px 0 #3f1515}
+.rare{color:#ffff55;text-shadow:1px 1px 0 #3f3f15}.xp{color:#80ff20;text-shadow:1px 1px 0 #1c3f10}
+.okc{color:#1e6a1e}
+.chk{width:8px;height:8px;flex:none;padding:0;cursor:pointer;background:#8b8b8b;border:1px solid;border-color:#373737 #fff #fff #373737;position:relative}
+.chk.on::after{content:"";position:absolute;left:1px;top:1px;right:1px;bottom:1px;background:#2a2a2a}
+.kbd{flex:none;font-size:7px;line-height:9px;height:11px;padding:0 2px;border:1px solid #030303;background:#8b8b8b;box-shadow:inset 1px 1px 0 #fff,inset -1px -1px 0 #555;color:#303030;white-space:nowrap;display:inline-block}
+
+/* 槽位 18x18 (16 位图 + 1 圈 bevel) */
+.slot{width:18px;height:18px;flex:none;padding:0;background:#8b8b8b;border:1px solid;border-color:#373737 #fff #fff #373737;
+  position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;font-family:inherit}
+.slot img{width:16px;height:16px;image-rendering:pixelated;display:block;pointer-events:none}
+.slot .cnt{position:absolute;right:0;bottom:-1px;font-size:7px;line-height:7px;color:#fff;text-shadow:1px 1px 0 #3f3f3f;pointer-events:none}
+.slot .nbt{position:absolute;right:1px;top:1px;width:2px;height:2px;background:#3cc7d8;pointer-events:none}
+.slot:hover{box-shadow:inset 0 0 0 2px rgba(255,255,255,.45)}
+.slot.sel{box-shadow:inset 0 0 0 2px #ffffffcc}
+.slot.static{cursor:default}
+.slot.static:hover{box-shadow:none}
+.slot.static.sel{box-shadow:inset 0 0 0 2px #ffffffcc}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,18px);align-content:start}
+.bar{height:4px;background:#373737;border:1px solid #030303;position:relative;overflow:hidden;flex:1;min-width:12px}
+.bar i{display:block;height:100%;background:#9adf60}
+.bar.w30{flex:none;width:32px}
+
+/* 仓库 */
+.toolbar{flex:none;display:flex;align-items:center;gap:2px;min-width:0}
+.search{flex:1;min-width:30px;height:11px;display:flex;align-items:center;background:#000;border:1px solid #a0a0a0;padding:0 2px}
+.search:focus-within{border-color:#fff}
+.search input{flex:1;min-width:0;background:none;border:none;outline:none;color:#e0e0e0;font-family:inherit;font-size:8px;line-height:9px;height:9px;padding:0}
+.search input::placeholder{color:#777}
+.resbar{flex:none;gap:2px;flex-wrap:wrap;align-items:center}
+.rchip{display:inline-flex;align-items:center;gap:2px;height:18px;padding:0 3px;border:1px solid #9a9a9a;background:rgba(0,0,0,.08);
+  font-family:inherit;font-size:7.5px;color:#404040;cursor:pointer}
+.rchip:hover{border-color:#555;background:rgba(0,0,0,.16)}
+.rchip.on{border-color:#303030;background:#d8d8d8}
+.rchip img{width:16px;height:16px;image-rendering:pixelated}
+.rchip b{font-weight:normal;color:#303030}
+.storage-wrap{flex:1;min-height:0;display:flex;gap:2px}
+.gridp{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.gridwrap{flex:1;min-height:0;overflow-y:auto;padding:2px 2px 2px 3px}
+.moblist{display:flex;flex-direction:column;gap:1px}
+.mobhead{font-size:8px;line-height:10px;color:#555555;padding-bottom:1px}
+.mobrow{display:flex;align-items:center;gap:4px;width:100%;height:20px;padding:1px 3px;border:1px solid #9a9a9a;background:rgba(0,0,0,.08);color:#404040;font-family:inherit;font-size:8px;line-height:10px;text-align:left;cursor:pointer}
+.mobrow:hover{border-color:#555555;background:rgba(0,0,0,.14)}
+.mobrow.on{border-color:#303030;background:#d8d8d8}
+.mobrow img{width:16px;height:16px;flex:none;image-rendering:pixelated}
+.mobrow .mname{flex:none;color:#303030}
+.mobrow .ment{flex:1;min-width:0;color:#555555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mobrow .mvar{flex:none;font-size:8px;color:#555555}
+.mobrow .mcnt{flex:none;width:36px;text-align:right;color:#303030}
+.side{flex:none;width:142px;padding:2px 3px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+.gui.wide .side{width:200px;padding:3px 4px}
+.drow{display:flex;gap:3px;align-items:flex-start}
+.dname{font-size:8px;line-height:9px;color:#303030;font-weight:bold;word-break:break-all}
+.duid{font-size:7px;line-height:8px;color:#555555;word-break:break-all}
+.dcount{font-size:9px;line-height:11px;color:#303030;font-weight:bold}
+.tags{display:flex;gap:2px;flex-wrap:wrap}
+.dbtns{display:flex;gap:2px;flex-wrap:wrap}
+.note7{font-size:7px;line-height:9px;color:#555555}
+.kv{display:flex;justify-content:space-between;gap:2px;font-size:7px;line-height:10px;color:#555555}
+.kv b{color:#303030;font-weight:normal}
+.jrow{display:flex;align-items:center;gap:2px;font-size:7.5px;line-height:10px;color:#404040}
+.invdock{flex:none;display:flex;align-items:center;justify-content:center;gap:4px;padding:2px 3px}
+.invlabel{font-size:8px;line-height:10px;color:#404040;text-align:right}
+.invgrid{display:flex;flex-direction:column;gap:2px}
+.invrows{display:grid;grid-template-columns:repeat(9,18px)}
+.invrows .slot{cursor:default}
+.invrows .slot:hover{box-shadow:none}
+
+/* 工坊 */
+.tabs{flex:none;display:flex;gap:2px;align-items:center;min-width:0}
+.work{flex:1;min-height:0;display:flex;gap:2px}
+.work > .panel{display:flex;flex-direction:column;min-width:0;min-height:0}
+.work .mainp{flex:1;overflow:hidden}
+.work .sidep{flex:none;width:142px;overflow-y:auto;padding:2px 3px}
+.gui.wide .work .sidep{width:190px;padding:3px 4px}
+.craft-main,.decon-main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:7px;padding:2px}
+.cgrid,.outgrid{display:grid;grid-template-columns:repeat(3,18px)}
+.cgrid .slot,.outgrid .slot{cursor:default}
+.craft-side{display:flex;flex-direction:column;align-items:center;gap:2px}
+.arrow{width:24px;height:16px;position:relative;flex:none;background:#373737;
+  clip-path:polygon(0 35%,45% 35%,45% 10%,100% 50%,45% 90%,45% 65%,0 65%)}
+.arrow.light{background:#ffffff}
+.resultcell{display:flex;flex-direction:column;align-items:center;gap:2px}
+.aname{font-size:8px;line-height:9px;color:#303030}
+.navrow{display:flex;align-items:center;gap:2px;font-size:8px;line-height:9px}
+.wfoot{flex:none;display:flex;align-items:center;gap:2px;padding:2px 3px;border-top:1px solid #999;flex-wrap:wrap}
+.mat{display:flex;align-items:center;gap:2px;padding:1px 2px;border:1px solid #9a9a9a;background:rgba(0,0,0,.08);font-size:8px;line-height:10px;margin-bottom:2px}
+.mat img{width:16px;height:16px;image-rendering:pixelated}
+.mat .mneed{margin-left:auto;color:#6a5a00}
+.mat .mhave{color:#555;font-size:7px}
+.pick{display:flex;align-items:center;gap:2px;width:100%;text-align:left;padding:2px;margin-bottom:2px;border:1px solid #9a9a9a;background:rgba(0,0,0,.08);
+  color:#404040;font-family:inherit;font-size:8px;line-height:10px;cursor:pointer}
+.pick:hover{border-color:#555}
+.pick.on{border-color:#303030;background:#d8d8d8}
+.pick img{width:16px;height:16px;image-rendering:pixelated}
+.pick small{display:block;color:#666;font-size:7px;line-height:8px}
+.desc{font-size:7px;line-height:10px;color:#555555}
+.ench-bar{flex:none;display:flex;align-items:center;gap:2px;padding:2px 3px;flex-wrap:nowrap;overflow:hidden}
+.ench-list{flex:1;min-height:0;overflow-y:auto;padding:2px 3px;display:flex;flex-direction:column;gap:1px}
+.erow{display:flex;align-items:center;gap:2px;padding:1px 2px;border:1px solid #9a9a9a;background:rgba(0,0,0,.08);min-height:14px;font-size:8px;line-height:9px}
+.erow.have{background:rgba(255,170,0,.13)}
+.erow.changed{border-color:#8a6a20}
+.erow.conf{background:rgba(255,85,85,.14);border-color:#b05050}
+.einfo{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.einfo small{font-size:7px;color:#555}
+.ecost{flex:none;width:32px;text-align:right;font-size:7px;color:#6a5a00}
+.stepper{display:inline-flex;align-items:center;gap:1px;flex:none}
+.stepper .btn.s{width:11px;height:10px;line-height:8px;padding:0}
+.pendp{flex:none;width:136px;display:flex;flex-direction:column;padding:2px 3px}
+.gui.wide .pendp{width:180px}
+.pend-list{flex:1;min-height:0;overflow-y:auto}
+.change{display:flex;align-items:center;gap:2px;justify-content:space-between;font-size:7.5px;line-height:10px;padding:1px 2px;border:1px solid #9a9a9a;background:rgba(0,0,0,.08);margin-bottom:1px}
+.change .rm{background:none;border:none;color:#555;cursor:pointer;font:inherit;font-size:8px;padding:0}
+.change .rm:hover{color:#b02020}
+.pend-foot{flex:none;border-top:1px solid #999;padding-top:2px;margin-top:2px}
+.ptotal{display:flex;justify-content:space-between;align-items:baseline;font-size:8px;line-height:10px}
+.ptotal b{font-size:10px;line-height:11px;color:#303030}
+
+/* 设施 */
+.ftool{flex:none;display:flex;align-items:center;gap:3px;flex-wrap:wrap;font-size:8px;line-height:10px}
+.filters{flex:none;display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.flist{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;background:#c6c6c6;border:1px solid #030303;box-shadow:inset 1px 1px 0 #fff,inset -1px -1px 0 #555;padding:2px}
+.frow{display:flex;align-items:center;gap:3px;padding:1px 3px;min-height:21px;background:rgba(0,0,0,.10);border:1px solid #9a9a9a}
+.frow.ready{border-color:#b8a020;background:rgba(255,255,85,.14)}
+.frow.err{border-color:#b04040;background:rgba(255,85,85,.12)}
+.frow.paused{color:#666}
+.frow.paused .frow-mid{color:#666}
+.frow-mid{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.fm1{display:flex;align-items:center;gap:2px;white-space:nowrap;overflow:hidden}
+.fm2{display:flex;align-items:center;gap:3px;font-size:7px;line-height:9px;color:#555555;white-space:nowrap;overflow:hidden}
+.frow.err .fm2{color:#a02020}
+.fbtns{flex:none;display:flex;gap:1px;align-items:center}
+.dot{width:5px;height:5px;flex:none;border:1px solid #030303;background:#8a8a8a;display:inline-block}
+.dot.run{background:#80c050}.dot.ready{background:#f0c020}.dot.err{background:#e04040}
+.fico{width:16px;height:16px;flex:none;image-rendering:pixelated}
+
+/* 世界 */
+.sumline{font-size:8px;line-height:10px;color:#404040;padding:2px 3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mlist{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;background:#c6c6c6;border:1px solid #030303;box-shadow:inset 1px 1px 0 #fff,inset -1px -1px 0 #555;padding:2px}
+.mrow{display:flex;align-items:center;gap:3px;padding:1px 3px;min-height:19px;background:rgba(0,0,0,.10);border:1px solid #9a9a9a}
+.dir{flex:none;width:14px;height:11px;line-height:9px;text-align:center;border:1px solid #030303;font-size:8px;font-weight:bold}
+.dir.store{background:#a8d8a8;color:#143a14}
+.dir.take{background:#f0b0b0;color:#4a1414}
+.minfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:0}
+.mi1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mi2{font-size:7px;line-height:9px;color:#555555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mctl{flex:none;display:flex;gap:2px;align-items:center}
+.mchip{display:inline-flex;align-items:center;gap:1px;font-size:8px;line-height:9px}
+.mchip span{min-width:22px;text-align:center;font-size:7.5px;color:#303030}
+.mchip .btn.s{width:11px;height:10px;line-height:8px;padding:0}
+
+/* 手杖 */
+.modes{flex:none;display:flex;gap:2px}
+.mode{flex:1;min-width:0;height:24px;padding:1px 2px;border:1px solid #030303;cursor:pointer;font-family:inherit;
+  background:linear-gradient(#6b6b6b,#707070 40%,#565656);box-shadow:inset 0 1px 0 #aaa;color:#e0e0e0;text-align:center;overflow:hidden}
+.mode:hover{background:linear-gradient(#bec7ff,#808ac1 40%,#5c669d);color:#ffffa0}
+.mode.on{background:#c6c6c6;box-shadow:none;color:#404040;cursor:default}
+.mode b{display:block;font-size:8px;line-height:9px;font-weight:normal;white-space:nowrap}
+.mode small{display:block;font-size:6px;line-height:7px;margin-top:1px;white-space:nowrap;overflow:hidden}
+.staff-wrap{flex:1;min-height:0;display:flex;gap:2px}
+.mode-detail{flex:1;min-height:0;overflow-y:auto;padding:2px 3px;display:flex;flex-direction:column;gap:2px}
+.basep{flex:none;width:132px;padding:2px 3px;overflow-y:auto}
+.gui.wide .basep{width:176px}
+.prow{display:flex;align-items:center;gap:3px;flex-wrap:wrap;font-size:8px;line-height:10px}
+.prow > b{width:26px;flex:none;color:#303030;font-weight:normal}
+.gesture{display:flex;gap:3px;align-items:flex-start;padding:1px 2px;background:rgba(0,0,0,.08);border:1px solid #9a9a9a}
+.gesture b{display:block;font-size:8px;line-height:9px;color:#303030;font-weight:normal}
+.gesture small{display:block;font-size:7px;line-height:9px;color:#555555}
+.help{font-size:7px;line-height:10px;color:#555555}
+.refpanel{flex:none}
+.refrow{display:grid;grid-template-columns:54px 1.1fr 1.3fr 1fr;gap:4px;padding:1px 3px;font-size:8px;line-height:10px;color:#555555}
+.refrow.head{font-size:7px;color:#666;border-bottom:1px solid #999;padding-bottom:2px;margin-bottom:1px}
+.refrow.on{background:rgba(0,0,0,.08);color:#303030}
+.refrow b{font-weight:normal;color:#303030}
+
+/* 设置 */
+.setgrid{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:1fr;gap:2px;align-content:start}
+.gui.wide .setgrid{grid-template-columns:1fr 1fr}
+.setp{padding:2px 3px}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:1px 0;border-bottom:1px dotted #999;font-size:8px;line-height:10px}
+.srow:last-child{border-bottom:none}
+.srow small{display:block;color:#555555;font-size:7px;line-height:9px}
+.srow .tag{margin-left:auto;flex:none}
+.toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(0,0,0,.84);border:1px solid #666;color:#fff;
+  font-size:8px;line-height:10px;padding:2px 5px;display:none;z-index:50;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+.toast.show{display:block}
+
+/* 紧凑 (canvas < 700) 专用微调 */
+.gui:not(.wide) .topbar b.ttl{max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.gui:not(.wide) .resbar{display:none}
+.gui:not(.wide) .refpanel{display:none}
+.gui:not(.wide) .invlabel{display:none}
+
+/* MC 只有一种字号 (8px)：所有小字统一到 8px，行高相应放宽 */
+.gui .tag,.gui .kv,.gui .note7,.gui .desc,.gui .fm2,.gui .mi2,.gui .kbd,.gui .einfo small,.gui .ecost,
+.gui .mat .mhave,.gui .pick small,.gui .btn.s,.gui .rchip,.gui .jrow,.gui .change,.gui .mchip span,
+.gui .mode small,.gui .gesture small,.gui .help,.gui .refrow,.gui .refrow.head,.gui .srow small,
+.gui .duid,.gui .rail-foot,.gui .closeb,.gui .drow .kbd{font-size:8px}
+.gui .fm2,.gui .mi2,.gui .gesture small,.gui .help,.gui .pick small,.gui .srow small{line-height:10px}
+.gui .tag{line-height:10px}
+.gui .mode{height:26px}
+.gui .mode small{line-height:9px}
+.gui .frow{min-height:22px}
+.gui .mrow{min-height:21px}
+.gui [style*="font-size:7px"]{font-size:8px !important}
+</style>
+</head>
+<body>
+
+<div id="bar"></div>
+<div id="scrwrap"><div id="scr"><div class="gui" id="gui"></div></div></div>
+<div class="cap" id="cap"></div>
+
+<section class="notes">
+  <h2>MC 1.7.10 原生风 · 可落码说明</h2>
+  <div class="grid">
+    <div class="card"><b>画布 = ScaledResolution</b>窗口分辨率 × GUI 缩放 × Unicode 档 →
+      factor → 画布 W×H (GUI px)；外层按预览倍率 z 缩放，内部 1px = 1 GUI px。
+      用顶部「缩放」切 2 档可看 960×540 宽屏布局；默认 1920×1080 自动 = 480×270 紧凑布局。</div>
+    <div class="card"><b>配色 / 控件 = 原版</b>面板 #c6c6c6 + 3px bevel，槽 18 节距 #8b8b8b，
+      按钮灰渐变 + 蓝紫 hover，选中/激活平灰，文字 #404040 / #303030，语义色仅红/黄/经验绿。
+      物品图标全部为 16×16 像素图（8×8 像素矩阵 ×2），不用 emoji；字号统一 8px（仅槽位角标 7px 压缩数字）。</div>
+    <div class="card"><b>布局律（可直接换算 Java）</b>左栏 26px（6 个 24×15 页签）；
+      顶栏 13px（宽屏 15）；底提示 11px；内容 padding 2、间距 2。
+      槽阵 = repeat(auto-fill,18px)（Java：cols=floor((区域宽-5)/18)）；滚动区一律内部滚动。
+      宽屏阈值 canvasW≥700。面板/按钮 bevel 与原 GuiStoragePage/GuiEnchPage 同法。</div>
+  </div>
+  <p class="foot">六区：仓库（含新补的「生物仓库」筛选）/ 工坊（合成·拆解·附魔）/ 设施（统一产线表）/ 世界（能源·加速）/ 手杖（五态+采掘基础）/ 设置。生物仓库对应旧原型 mobs.html 的 9 种生物 / 20 只库存与「取出 1 只 / 全部取出」；当前 Java 只有 facility mob 行的 S 计数，落码需补实体库存表与取出手势。上一版深色网页版保留在 redesign.html；本版重写了布局与视觉，未改 Java 代码。</p>
+</section>
+
+<script>
+/* ───────────────────────── 参数 & ScaledResolution ───────────────────────── */
+const QS = (function(){
+  function q(k,d){ const m = location.search.match(new RegExp('[?&]'+k+'=([^&]*)')); return m ? m[1] : d; }
+  const r = q('res','1920x1080').split('x');
+  return { rw:Math.max(320,+r[0]||1920), rh:Math.max(240,+(r[1]||1080)),
+           gs:Math.min(3,Math.max(0,+q('gs',0)||0)),
+           uni:q('uni','1')==='0'?0:1,
+           z:Math.min(4,Math.max(1,+q('z',2)||2)) };
+})();
+function scaleFactor(w,h,gs,uni){
+  let f = 1, k = (gs === 0 ? 1000 : gs);
+  while(f < k && Math.floor(w/(f+1)) >= 320 && Math.floor(h/(f+1)) >= 240) f++;
+  if(uni && f % 2 !== 0 && f !== 1) f--;
+  return f;
+}
+const FACTOR = scaleFactor(QS.rw, QS.rh, QS.gs, QS.uni);
+const CW = Math.ceil(QS.rw / FACTOR), CH = Math.ceil(QS.rh / FACTOR);
+const WIDE = CW >= 700;
+
+/* ───────────────────────── 像素图标生成 (8×8 → 16px) ───────────────────────── */
+const SH = {
+  gem:['..dddd..','.dwwabd.','dwaabbbd','dwabbbcd','.dabbcd.','..dbcd..','...dd...','........'],
+  ingot:['........','..dddd..','.dwwabd.','dwaabbbd','dabbbccd','.dbbccd.','..dddd..','........'],
+  block:['dddddddd','dwaaaabd','dabbbbbd','dabcbbbd','dabbbbbd','dabbccbd','dbbbbccd','dddddddd'],
+  mottle:['dddddddd','dbabbabd','dabbaabd','dbbabbad','daabbabd','dbabbabd','dabbabdd','dddddddd'],
+  log:['dddddddd','dxbaabxd','dxbacaxd','dxbaabxd','dxbacaxd','dxbaabxd','dxbacaxd','dddddddd'],
+  sapling:['..dyyd..','.dyyyyd.','dyyyyyyd','.dyyyyd.','..dxxd..','...xx...','...xx...','..dxxd..'],
+  apple:['...dy...','..dyy...','.dddddd.','dwaabbbd','dwabbbcd','dabbbccd','.dbbccd.','..dddd..'],
+  orb:['..dddd..','.dwaabd.','dwaabbbd','dwabbbcd','dabbbccd','.dbbbcd.','..dddd..','........'],
+  wheat:['...dyd..','..dydyd.','.dydydy.','.dydydy.','..dydyd.','...dyd..','...dxd..','...dd...'],
+  carrot:['....dyy.','...dyyd.','...ddd..','..dabd..','.dabbd..','.dabcd..','..ddd...','........'],
+  seeds:['........','..d.d...','.dyydy..','..dyd...','.dyydy..','..d.d...','........','........'],
+  sword:['......dd','.....dwd','....dwd.','...dwd..','..dwd...','.dxd....','dxdx....','ddd.....'],
+  pickaxe:['.dddddd.','dwabbabd','dddxxddd','...dx...','...dx...','...dx...','...dx...','...dd...'],
+  bow:['..dd....','.dxbd...','.dx.bd..','.dx..bd.','.dx..bd.','.dx.bd..','.dxbd...','..dd....'],
+  bucket:['........','.dddddd.','.dwwwwd.','.dwyywd.','.dwyywd.','..dwwd..','..dwwd..','..dddd..'],
+  potion:['...dd...','...xx...','..dddd..','.dwaabd.','dwaabbbd','dwabbbcd','.dabbbd.','..dddd..'],
+  book:['..dddd..','.dwaabd.','dwabbabd','dwabbabd','dwabbabd','dwabbabd','.dabbcd.','..dddd..'],
+  bone:['.dd..dd.','dwddddwd','.dwwwwd.','..dwwd..','..dwwd..','.dwwwwd.','dwddddwd','.dd..dd.'],
+  feather:['......dd','.....dwd','....dwd.','...dwd..','..dwd...','.dwd....','dwd.....','dd......'],
+  string:['..dd....','.dwwd...','dw..wd..','.dwwd...','...dwwd.','...dw.d.','....dd..','........'],
+  powder:['........','..dd....','.dwdd...','dwdbdd..','.dbdbd..','..dddd..','........','........'],
+  hide:['........','.dddddd.','dwaaaabd','dabbbbbd','dabbbccd','dbbbccdd','.dddddd.','........'],
+  rod:['......dd','.....dyy','....dyyd','...dyyd.','..dyyd..','.dyyd...','dyyd....','ddd.....'],
+  eye:['.dddddd.','dwwwwwwd','dwwyywwd','dwykkywd','dwykkywd','dwwyywwd','dwwwwwwd','.dddddd.'],
+  bolt:['....dddd','...dyyd.','..dyyd..','.dyyyd..','.dyyyyd.','..dyyd..','...dd...','........'],
+  mob:['.dd..dd.','dbaddbad','dbkbbkbd','dbbbbbbd','dbbyybbd','.dbbbbd.','..dbbd..','...dd...'],
+  bird:['...dd...','..dwwd..','.dwkwwd.','.dwywwd.','..dwwd..','..dwwd..','.dwwwd..','..dddd..']
+};
+const BASE = {d:'#2a2a2a',w:'#ffffff',a:'#e0e0e0',b:'#b8b8b8',c:'#808080',x:'#7a5a32',y:'#5a3d1e',k:'#101010'};
+const DEF = {
+  gemCyan:['gem',{a:'#8ff4ff',b:'#3cc7d8',c:'#1f7f99',d:'#0e2a36'}],
+  gemEmerald:['gem',{a:'#9cf2a0',b:'#3fb85a',c:'#1f7a3a',d:'#0e2a18'}],
+  gemLapis:['gem',{a:'#8fa0f0',b:'#4058c8',c:'#24348a',d:'#0e1438'}],
+  aspectGem:['gem',{a:'#e0a0ff',b:'#a050d0',c:'#6a2a90',d:'#240e30'}],
+  ingotIron:['ingot',{a:'#ffffff',b:'#c8c8c8',c:'#8a8a8a',d:'#3a3a3a'}],
+  ingotGold:['ingot',{a:'#fff1a0',b:'#f0c020',c:'#b08010',d:'#4a3408'}],
+  orbCoal:['orb',{a:'#6a6a6a',b:'#3a3a3a',c:'#202020',d:'#101010'}],
+  orbPotato:['orb',{a:'#e0c080',b:'#b89050',c:'#886830',d:'#4a3418'}],
+  orbMelon:['orb',{a:'#80e060',b:'#3ea840',c:'#1f7028',d:'#0e3214'}],
+  orbPumpkin:['orb',{a:'#ffb050',b:'#e08020',c:'#a05010',d:'#3a2008'}],
+  orbEgg:['orb',{a:'#ffffff',b:'#e8e0d0',c:'#b8b0a0',d:'#6a5a48'}],
+  orbPearl:['orb',{a:'#80e0d0',b:'#2a8070',c:'#145048',d:'#082420'}],
+  orbWart:['orb',{a:'#d05050',b:'#8a1f1f',c:'#5a1010',d:'#2a0808'}],
+  orbSlime:['orb',{a:'#b0f090',b:'#60c040',c:'#2a8018',d:'#123a0a'}],
+  orbClay:['orb',{a:'#ffffff',b:'#d0d0d0',c:'#a0a0a0',d:'#4a4a4a'}],
+  orbGrape:['orb',{a:'#c080e0',b:'#7a3aa0',c:'#4a2070',d:'#1e0c2c'}],
+  manaOrb:['orb',{a:'#a0c0ff',b:'#5a7ae0',c:'#3048a0',d:'#101a40'}],
+  blockStone:['block',{a:'#b0b0b0',b:'#8a8a8a',c:'#606060',d:'#3a3a3a'}],
+  blockObsidian:['block',{a:'#6a4a8a',b:'#2a1f3a',c:'#1a1228',d:'#08060f',w:'#9a7ac0'}],
+  blockWool:['block',{a:'#ffffff',b:'#e0e0e0',c:'#b0b0b0',d:'#6a6a6a'}],
+  mottleCobble:['mottle',{a:'#a8a8a8',b:'#7a7a7a',c:'#525252',d:'#343434'}],
+  endstone:['mottle',{a:'#f0f0c8',b:'#d8d8a0',c:'#a8a870',d:'#5a5a3a'}],
+  glowstone:['mottle',{a:'#fff8a0',b:'#f0c840',c:'#b08a20',d:'#5a4410'}],
+  log:['log',{a:'#c0a070',b:'#9a7a4a',c:'#6a4a24',d:'#2a1c0e',x:'#8a6a3a'}],
+  sapling:['sapling',{y:'#60c040',x:'#8a6a3a',d:'#1e4014'}],
+  wheat:['wheat',{y:'#f0d060',a:'#ffe080',b:'#e0b040',c:'#a87820',x:'#8a6a20',d:'#3a2a08'}],
+  seeds:['seeds',{y:'#b8d060',d:'#3a4a18'}],
+  carrot:['carrot',{a:'#ffb050',b:'#e07a20',c:'#a04a10',y:'#5ad040',d:'#4a2008'}],
+  apple:['apple',{a:'#ff8080',b:'#d83030',c:'#901818',y:'#5ad040',x:'#6a4a20',d:'#3a0808'}],
+  hideBread:['hide',{a:'#f0c880',b:'#c89040',c:'#906020',d:'#4a2e08'}],
+  hideBeef:['hide',{a:'#f08080',b:'#c84848',c:'#8a2828',d:'#3a1010'}],
+  hideChicken:['hide',{a:'#f8d0c0',b:'#d8a090',c:'#a07060',d:'#402820'}],
+  hideLeather:['hide',{a:'#c08850',b:'#8a5a2a',c:'#5a3a18',d:'#2a1808'}],
+  feather:['feather',{w:'#ffffff',d:'#808080'}],
+  bone:['bone',{w:'#f0f0f0',d:'#5a5a5a'}],
+  string:['string',{w:'#f0f0f0',d:'#a0a0a0'}],
+  powderRed:['powder',{b:'#d83030',d:'#3a0808',w:'#ff8080'}],
+  powderGray:['powder',{b:'#707070',d:'#222222',w:'#b0b0b0'}],
+  rodBlaze:['rod',{y:'#f0c020',d:'#7a5a10'}],
+  rodStick:['rod',{y:'#c09050',d:'#4a3010'}],
+  potionXp:['potion',{a:'#c0ff80',b:'#60d040',c:'#2a8a28',x:'#8a6a40',d:'#1c3010'}],
+  potionRed:['potion',{a:'#ff9090',b:'#e04040',c:'#a02020',x:'#8a6a40',d:'#3a1010'}],
+  bookPurple:['book',{a:'#b080e0',b:'#7040a8',c:'#4a2878',w:'#f0e0ff',d:'#1a0e2a'}],
+  swordDiamond:['sword',{a:'#8ff4ff',b:'#3cc7d8',c:'#1f7f99',w:'#eaffff',x:'#8a6a40',d:'#16323c'}],
+  bow:['bow',{d:'#3a2410',x:'#6a4a20',b:'#c89050'}],
+  bucketWater:['bucket',{w:'#c8c8c8',y:'#3c78e8',d:'#3a3a3a'}],
+  bucketLava:['bucket',{w:'#c8c8c8',y:'#f08020',d:'#3a3a3a'}],
+  eye:['eye',{w:'#f0f0f0',y:'#e04040',k:'#101010',d:'#3a2a2a'}],
+  rfBolt:['bolt',{y:'#f0d040',d:'#6a5410'}],
+  pickaxeIron:['pickaxe',{w:'#ffffff',a:'#e0e0e0',b:'#b0b0b0',c:'#808080',x:'#8a6a3a',d:'#2a2a2a'}],
+  mobCow:['mob',{b:'#5a3d1e',a:'#f0f0f0',y:'#d8a8a8',k:'#101010',d:'#1e140a'}],
+  mobChicken:['bird',{w:'#f0f0f0',k:'#101010',y:'#f0c020',d:'#5a5a5a'}],
+  mobSheepW:['mob',{b:'#f0f0f0',a:'#ffffff',y:'#e0c0c0',k:'#101010',d:'#6a6a6a'}],
+  mobSheepB:['mob',{b:'#3a3a3a',a:'#555555',y:'#888888',k:'#101010',d:'#101010'}],
+  mobPig:['mob',{b:'#f0a0a0',a:'#ffc0c0',y:'#d07070',k:'#101010',d:'#6a3030'}],
+  mobHorse:['mob',{b:'#8a5a2a',a:'#c08040',y:'#6a3a18',k:'#101010',d:'#2a1808'}],
+  mobWolf:['mob',{b:'#c0c0c0',a:'#e0e0e0',y:'#808080',k:'#101010',d:'#3a3a3a'}],
+  mobRabbit:['mob',{b:'#c8a070',a:'#e8c8a0',y:'#b08060',k:'#101010',d:'#4a3420'}],
+  mobBat:['mob',{b:'#4a4a6a',a:'#6a6a8a',y:'#2a2a3a',k:'#101010',d:'#14141e'}],
+  mobZombie:['mob',{b:'#4a8a3a',a:'#62a84a',y:'#2a5a1e',k:'#101010',d:'#142a0e'}],
+  mobBlaze:['mob',{b:'#f0c020',a:'#fff080',y:'#e06010',k:'#101010',d:'#6a3a08'}],
+  mottleDirt:['mottle',{a:'#a07850',b:'#7a5a38',c:'#5a3e24',d:'#2e1e10'}],
+  mottleSand:['mottle',{a:'#f0e0a0',b:'#d8c078',c:'#b09850',d:'#5a4a20'}],
+  mottleGravel:['mottle',{a:'#c0c0c0',b:'#9a9a9a',c:'#707070',d:'#3a3a3a'}],
+  blockPlanks:['block',{a:'#d0b078',b:'#b08a50',c:'#806030',d:'#3e2a10'}],
+  blockWorkbench:['block',{a:'#c8a068',b:'#9a7040',c:'#6a4a24',d:'#2e1c0a',w:'#e8c890'}],
+  blockFurnace:['block',{a:'#b0b0b0',b:'#8a8a8a',c:'#5a5a5a',d:'#303030',w:'#e0e0e0'}],
+  blockChest:['block',{a:'#d0a040',b:'#a87820',c:'#7a5410',d:'#3a2408',w:'#f0d080'}],
+  blockGlass:['block',{a:'#e0f0f8',b:'#b8d0e0',c:'#88a8c0',d:'#4a6070',w:'#ffffff'}],
+  blockIronBlk:['block',{a:'#f0f0f0',b:'#c8c8c8',c:'#9a9a9a',d:'#4a4a4a'}],
+  blockGoldBlk:['block',{a:'#fff1a0',b:'#f0c020',c:'#b08010',d:'#4a3408'}],
+  blockDiamondBlk:['block',{a:'#8ff4ff',b:'#3cc7d8',c:'#1f7f99',d:'#0e2a36'}],
+  blockEmeraldBlk:['block',{a:'#9cf2a0',b:'#3fb85a',c:'#1f7a3a',d:'#0e2a18'}],
+  blockLapisBlk:['block',{a:'#8fa0f0',b:'#4058c8',c:'#24348a',d:'#0e1438'}],
+  blockRedstoneBlk:['block',{a:'#ff8080',b:'#d83030',c:'#901818',d:'#3a0808'}],
+  blockCoalBlk:['block',{a:'#6a6a6a',b:'#3a3a3a',c:'#222222',d:'#101010'}],
+  blockWoolRed:['block',{a:'#ff9898',b:'#d84040',c:'#a02020',d:'#4a1010'}],
+  blockWoolBlue:['block',{a:'#98b0ff',b:'#4868d0',c:'#283a90',d:'#101a40'}],
+  blockWoolYellow:['block',{a:'#fff090',b:'#e8c820',c:'#b09010',d:'#4a3a08'}],
+  blockWoolBlack:['block',{a:'#5a5a5a',b:'#3a3a3a',c:'#242424',d:'#101010'}],
+  mottleBricks:['mottle',{a:'#d07060',b:'#a84838',c:'#7a2e22',d:'#3a1008'}],
+  blockStoneBrick:['block',{a:'#c0c0c0',b:'#9a9a9a',c:'#707070',d:'#3a3a3a'}],
+  mottleNether:['mottle',{a:'#b05048',b:'#803030',c:'#5a1c1c',d:'#2a0808'}],
+  mottleSoul:['mottle',{a:'#a08068',b:'#7a5c48',c:'#5a3e30',d:'#2a1a12'}],
+  mottleQuartz:['mottle',{a:'#f4f0e8',b:'#ddd8cc',c:'#b8b0a0',d:'#6a6250'}],
+  powderYellow:['powder',{b:'#f0c840',d:'#5a4410',w:'#fff8a0'}],
+  powderOrange:['powder',{b:'#e08020',d:'#4a2408',w:'#ffc060'}],
+  powderWhite:['powder',{b:'#e8e8e8',d:'#5a5a5a',w:'#ffffff'}],
+  appleGold:['apple',{a:'#fff1a0',b:'#f0c020',c:'#b08010',y:'#fff1a0',x:'#8a6a20',d:'#3a2a08'}],
+  bookBrown:['book',{a:'#c89050',b:'#8a5a2a',c:'#5a3a18',w:'#f0e0c0',d:'#2a1808'}],
+  hidePaper:['hide',{a:'#ffffff',b:'#f0f0f0',c:'#d0d0d0',d:'#6a6a6a'}],
+  hideRotten:['hide',{a:'#a88060',b:'#7a5a38',c:'#5a3e22',d:'#2a1a0a'}],
+  orbMagma:['orb',{a:'#ffc060',b:'#e07020',c:'#a04010',d:'#3a1804'}],
+  orbTear:['orb',{a:'#e0f0f8',b:'#b0d0e0',c:'#7898b0',d:'#304858'}],
+  orbStar:['orb',{a:'#e0ffff',b:'#a0e0e0',c:'#60a0a0',d:'#204040'}],
+  orbDragon:['orb',{a:'#6a4a8a',b:'#2a1f3a',c:'#1a1228',d:'#08060f'}],
+  swordIron:['sword',{a:'#ffffff',b:'#d0d0d0',c:'#a0a0a0',w:'#ffffff',x:'#8a6a40',d:'#3a3a3a'}],
+  bucketEmpty:['bucket',{w:'#c8c8c8',y:'#a0a0a0',d:'#3a3a3a'}],
+  orbCompass:['orb',{a:'#ffb0b0',b:'#c04040',c:'#801818',d:'#300808'}],
+  orbClock:['orb',{a:'#fff090',b:'#e8c820',c:'#b09010',d:'#4a3a08'}]
+};
+const ICON = {};
+(function buildIcons(){
+  for(const key in DEF){
+    const sh = SH[DEF[key][0]], pal = DEF[key][1];
+    const c = document.createElement('canvas'); c.width = 8; c.height = 8;
+    const ctx = c.getContext('2d');
+    for(let y=0;y<8;y++) for(let x=0;x<8;x++){
+      const ch = sh[y][x]; if(ch === '.' || !ch) continue;
+      ctx.fillStyle = pal[ch] || BASE[ch] || '#f0f'; ctx.fillRect(x,y,1,1);
+    }
+    ICON[key] = c.toDataURL();
+  }
+})();
+
+/* ───────────────────────── 数据 ───────────────────────── */
+const ITEMS = [
+  {id:'diamond', n:'钻石', ico:'gemCyan', count:1024, uid:'minecraft:diamond'},
+  {id:'iron', n:'铁锭', ico:'ingotIron', count:12480, uid:'minecraft:iron_ingot'},
+  {id:'gold', n:'金锭', ico:'ingotGold', count:3200, uid:'minecraft:gold_ingot'},
+  {id:'emerald', n:'绿宝石', ico:'gemEmerald', count:512, uid:'minecraft:emerald'},
+  {id:'coal', n:'煤炭', ico:'orbCoal', count:5120, uid:'minecraft:coal'},
+  {id:'redstone', n:'红石粉', ico:'powderRed', count:3840, uid:'minecraft:redstone'},
+  {id:'lapis', n:'青金石', ico:'gemLapis', count:1280, uid:'minecraft:dye:4'},
+  {id:'cobble', n:'圆石', ico:'mottleCobble', count:24000, uid:'minecraft:cobblestone'},
+  {id:'stone', n:'石头', ico:'blockStone', count:6400, uid:'minecraft:stone'},
+  {id:'obsidian', n:'黑曜石', ico:'blockObsidian', count:64, uid:'minecraft:obsidian'},
+  {id:'wheat', n:'小麦', ico:'wheat', count:8640, uid:'minecraft:wheat'},
+  {id:'carrot', n:'胡萝卜', ico:'carrot', count:3120, uid:'minecraft:carrot'},
+  {id:'potato', n:'马铃薯', ico:'orbPotato', count:2048, uid:'minecraft:potato'},
+  {id:'seeds', n:'小麦种子', ico:'seeds', count:4096, uid:'minecraft:seeds'},
+  {id:'melon', n:'西瓜片', ico:'orbMelon', count:512, uid:'minecraft:melon'},
+  {id:'pumpkin', n:'南瓜', ico:'orbPumpkin', count:96, uid:'minecraft:pumpkin'},
+  {id:'apple', n:'苹果', ico:'apple', count:512, uid:'minecraft:apple'},
+  {id:'bread', n:'面包', ico:'hideBread', count:320, uid:'minecraft:bread'},
+  {id:'egg', n:'鸡蛋', ico:'orbEgg', count:1024, uid:'minecraft:egg'},
+  {id:'beef', n:'生牛肉', ico:'hideBeef', count:448, uid:'minecraft:beef'},
+  {id:'chicken', n:'生鸡肉', ico:'hideChicken', count:288, uid:'minecraft:chicken'},
+  {id:'leather', n:'皮革', ico:'hideLeather', count:512, uid:'minecraft:leather'},
+  {id:'wool', n:'白色羊毛', ico:'blockWool', count:1024, uid:'minecraft:wool'},
+  {id:'feather', n:'羽毛', ico:'feather', count:1536, uid:'minecraft:feather'},
+  {id:'bone', n:'骨头', ico:'bone', count:1536, uid:'minecraft:bone'},
+  {id:'gunpowder', n:'火药', ico:'powderGray', count:640, uid:'minecraft:gunpowder'},
+  {id:'blaze', n:'烈焰棒', ico:'rodBlaze', count:128, uid:'minecraft:blaze_rod'},
+  {id:'pearl', n:'末影珍珠', ico:'orbPearl', count:220, uid:'minecraft:ender_pearl'},
+  {id:'string', n:'线', ico:'string', count:768, uid:'minecraft:string'},
+  {id:'spider_eye', n:'蜘蛛眼', ico:'eye', count:96, uid:'minecraft:spider_eye'},
+  {id:'nether_wart', n:'地狱疣', ico:'orbWart', count:256, uid:'minecraft:nether_wart'},
+  {id:'xp_bottle', n:'附魔之瓶', ico:'potionXp', count:64, uid:'minecraft:experience_bottle'},
+  {id:'water_bucket', n:'水桶', ico:'bucketWater', count:Infinity, uid:'minecraft:water_bucket'},
+  {id:'lava_bucket', n:'岩浆桶', ico:'bucketLava', count:16, uid:'minecraft:lava_bucket'},
+  {id:'ench_book', n:'附魔书', ico:'bookPurple', count:12, uid:'~ench_book', nbt:true},
+  {id:'dsword', n:'钻石剑', ico:'swordDiamond', count:1, uid:'~diamond_sword', nbt:true},
+  {id:'bow', n:'弓', ico:'bow', count:3, uid:'~bow', nbt:true},
+  {id:'potion', n:'药水', ico:'potionRed', count:24, uid:'~potion', nbt:true},
+  {id:'log', n:'橡木原木', ico:'log', count:2560, uid:'minecraft:log'},
+  {id:'sapling', n:'橡树树苗', ico:'sapling', count:64, uid:'minecraft:sapling'},
+  {id:'end_stone', n:'末地石', ico:'endstone', count:384, uid:'minecraft:end_stone'},
+  {id:'glowstone', n:'萤石', ico:'glowstone', count:768, uid:'minecraft:glowstone'},
+  {id:'slime', n:'粘液球', ico:'orbSlime', count:192, uid:'minecraft:slime_ball'},
+  {id:'clay', n:'粘土球', ico:'orbClay', count:256, uid:'minecraft:clay_ball'},
+  {id:'dirt', n:'泥土', ico:'mottleDirt', count:4096, uid:'minecraft:dirt'},
+  {id:'sand', n:'沙子', ico:'mottleSand', count:2048, uid:'minecraft:sand'},
+  {id:'gravel', n:'砂砾', ico:'mottleGravel', count:1536, uid:'minecraft:gravel'},
+  {id:'planks', n:'橡木木板', ico:'blockPlanks', count:7680, uid:'minecraft:planks'},
+  {id:'workbench', n:'工作台', ico:'blockWorkbench', count:4, uid:'minecraft:crafting_table'},
+  {id:'furnace', n:'熔炉', ico:'blockFurnace', count:32, uid:'minecraft:furnace'},
+  {id:'chest', n:'箱子', ico:'blockChest', count:64, uid:'minecraft:chest'},
+  {id:'glass', n:'玻璃', ico:'blockGlass', count:2048, uid:'minecraft:glass'},
+  {id:'iron_block', n:'铁块', ico:'blockIronBlk', count:128, uid:'minecraft:iron_block'},
+  {id:'gold_block', n:'金块', ico:'blockGoldBlk', count:36, uid:'minecraft:gold_block'},
+  {id:'diamond_block', n:'钻石块', ico:'blockDiamondBlk', count:24, uid:'minecraft:diamond_block'},
+  {id:'bricks', n:'砖块', ico:'mottleBricks', count:512, uid:'minecraft:brick_block'},
+  {id:'stonebrick', n:'石砖', ico:'blockStoneBrick', count:1280, uid:'minecraft:stonebrick'},
+  {id:'netherrack', n:'地狱岩', ico:'mottleNether', count:3072, uid:'minecraft:netherrack'},
+  {id:'soulsand', n:'灵魂沙', ico:'mottleSoul', count:640, uid:'minecraft:soul_sand'},
+  {id:'glowdust', n:'萤石粉', ico:'powderYellow', count:320, uid:'minecraft:glowstone_dust'},
+  {id:'blazepowder', n:'烈焰粉', ico:'powderOrange', count:96, uid:'minecraft:blaze_powder'},
+  {id:'sugar', n:'糖', ico:'powderWhite', count:256, uid:'minecraft:sugar'},
+  {id:'torch', n:'火把', ico:'rodBlaze', count:1024, uid:'minecraft:torch'},
+  {id:'iron_sword', n:'铁剑', ico:'swordIron', count:1, uid:'minecraft:iron_sword'},
+  {id:'goldapple', n:'金苹果', ico:'appleGold', count:16, uid:'minecraft:golden_apple'},
+  {id:'book', n:'书', ico:'bookBrown', count:48, uid:'minecraft:book'},
+  {id:'paper', n:'纸', ico:'hidePaper', count:384, uid:'minecraft:paper'},
+  {id:'rotten', n:'腐肉', ico:'hideRotten', count:768, uid:'minecraft:rotten_flesh'},
+  {id:'magma', n:'岩浆膏', ico:'orbMagma', count:64, uid:'minecraft:magma_cream'},
+  {id:'ghasttear', n:'恶魂之泪', ico:'orbTear', count:12, uid:'minecraft:ghast_tear'},
+  {id:'netherstar', n:'下界之星', ico:'orbStar', count:2, uid:'minecraft:nether_star'},
+  {id:'dragonegg', n:'龙蛋', ico:'orbDragon', count:1, uid:'minecraft:dragon_egg'},
+  {id:'emerald_block', n:'绿宝石块', ico:'blockEmeraldBlk', count:8, uid:'minecraft:emerald_block'},
+  {id:'lapis_block', n:'青金石块', ico:'blockLapisBlk', count:12, uid:'minecraft:lapis_block'},
+  {id:'redstone_block', n:'红石块', ico:'blockRedstoneBlk', count:24, uid:'minecraft:redstone_block'},
+  {id:'coal_block', n:'煤炭块', ico:'blockCoalBlk', count:18, uid:'minecraft:coal_block'},
+  {id:'quartz', n:'石英', ico:'mottleQuartz', count:192, uid:'minecraft:quartz'},
+  {id:'wool_red', n:'红色羊毛', ico:'blockWoolRed', count:256, uid:'minecraft:wool:14'},
+  {id:'wool_blue', n:'蓝色羊毛', ico:'blockWoolBlue', count:128, uid:'minecraft:wool:11'},
+  {id:'wool_yellow', n:'黄色羊毛', ico:'blockWoolYellow', count:64, uid:'minecraft:wool:4'},
+  {id:'wool_black', n:'黑色羊毛', ico:'blockWoolBlack', count:32, uid:'minecraft:wool:15'},
+  {id:'bucket', n:'桶', ico:'bucketEmpty', count:12, uid:'minecraft:bucket'},
+  {id:'compass', n:'指南针', ico:'orbCompass', count:1, uid:'minecraft:compass'},
+  {id:'clock', n:'时钟', ico:'orbClock', count:1, uid:'minecraft:clock'}
+];
+const RES = [
+  {id:'rf', n:'RF 能源', ico:'rfBolt', count:'19.2M', unit:'RF', uid:'rf'},
+  {id:'xp', n:'经验', ico:'potionXp', count:'9,900', unit:'点', uid:'xp'},
+  {id:'water', n:'水', ico:'bucketWater', count:'12,345', unit:'mB', uid:'fluid:water'},
+  {id:'lava', n:'岩浆', ico:'bucketLava', count:'∞', unit:'mB', uid:'fluid:lava'},
+  {id:'mana', n:'魔力', ico:'manaOrb', count:'4,200', unit:'', uid:'mana'},
+  {id:'aspect', n:'源质', ico:'aspectGem', count:'88', unit:'', uid:'aspect:ignis'}
+];
+/* 实体（生物）仓库：手杖普通态右键捕捉入库；同注册名/变体合并 */
+const MOBS = [
+  {id:'calf', n:'小牛', ico:'mobCow', entity:'EntityCow', variant:'幼体', count:2, uid:'mob:cow'},
+  {id:'chicken', n:'鸡', ico:'mobChicken', entity:'EntityChicken', variant:'—', count:5, uid:'mob:chicken'},
+  {id:'sheep_w', n:'羊', ico:'mobSheepW', entity:'EntitySheep', variant:'白色', count:3, uid:'mob:sheep:0'},
+  {id:'sheep_b', n:'羊', ico:'mobSheepB', entity:'EntitySheep', variant:'黑色', count:1, uid:'mob:sheep:15'},
+  {id:'pig', n:'猪', ico:'mobPig', entity:'EntityPig', variant:'—', count:1, uid:'mob:pig'},
+  {id:'horse', n:'马', ico:'mobHorse', entity:'EntityHorse', variant:'棕色', count:1, uid:'mob:horse'},
+  {id:'wolf', n:'狼', ico:'mobWolf', entity:'EntityWolf', variant:'灰', count:2, uid:'mob:wolf'},
+  {id:'rabbit', n:'兔', ico:'mobRabbit', entity:'EntityRabbit', variant:'棕色', count:4, uid:'mob:rabbit'},
+  {id:'bat', n:'蝙蝠', ico:'mobBat', entity:'EntityBat', variant:'—', count:1, uid:'mob:bat'}
+];
+const INV_ICONS = [
+  ['swordDiamond',1],['bookPurple',1],['pickaxeIron',1],['potionRed',3],['bucketWater',1],['hideBread',12],['carrot',32],['wheat',64],['potionXp',2],
+  ['ingotIron',48],['gemCyan',4],['mottleCobble',64],['hideBeef',16],['blockWool',8],['feather',12],['bone',24],['powderGray',6],['rodBlaze',4],
+  ['seeds',64],['orbPotato',24],['apple',10],['blockStone',64],['orbClay',16],['orbPearl',2],['string',32],['orbWart',9],['gemLapis',8]
+];
+const INV_MAIN = INV_ICONS.slice(0,27).map(x=>({ico:x[0], c:x[1]}));
+const INV_HOT = [{ico:'swordDiamond'},{ico:'carrot',c:12},{ico:'hideBread',c:6},{ico:'potionRed',c:1},{ico:'bucketWater'},{ico:'potionXp',c:3},{ico:null},{ico:null},{ico:null}];
+
+const CRAFT = [
+  {name:'铁镐', note:'原版配方', ico:'pickaxeIron', out:1,
+   grid:['ingotIron','ingotIron','ingotIron',null,'rodStick',null,null,'rodStick',null],
+   mats:[['铁锭','ingotIron',3],['木棍','rodStick',2]], stock:[12480,5760]},
+  {name:'铁镐', note:'同材料替代配方（模组）', ico:'pickaxeIron', out:1,
+   grid:['ingotIron','ingotIron','ingotIron','rodStick',null,null,'rodStick',null,null],
+   mats:[['铁锭','ingotIron',3],['木棍','rodStick',2]], stock:[12480,5760]}
+];
+const DECON = [
+  {name:'铁镐', ico:'pickaxeIron', variant:'变体 1/2', outs:[{ico:'ingotIron',n:'铁锭',cnt:3},{ico:'rodStick',n:'木棍',cnt:2}]},
+  {name:'铁镐', ico:'pickaxeIron', variant:'变体 2/2', outs:[{ico:'ingotIron',n:'铁锭',cnt:2},{ico:'rodStick',n:'木棍',cnt:2}]}
+];
+const ECH = [
+  {name:'锋利', cur:4, max:5, cost:40},
+  {name:'抢夺', cur:0, max:3, cost:40},
+  {name:'耐久', cur:3, max:3, cost:30},
+  {name:'击退', cur:2, max:2, cost:20},
+  {name:'火焰附加', cur:2, max:2, cost:26},
+  {name:'亡灵杀手', cur:0, max:5, cost:22, conflict:'锋利'},
+  {name:'节肢杀手', cur:0, max:5, cost:22, conflict:'锋利'},
+  {name:'荆棘', cur:0, max:3, cost:30}
+];
+const FACILITY = [
+  {id:'wheat', ico:'wheat', name:'小麦', group:'plant', kind:'作物', S:18, cap:64, period:10, prog:73, on:true, out:'小麦×18 · 种子×18'},
+  {id:'carrot', ico:'carrot', name:'胡萝卜', group:'plant', kind:'作物', S:8, cap:64, period:10, prog:40, on:true, out:'胡萝卜×8'},
+  {id:'oak', ico:'log', name:'橡木', group:'plant', kind:'树', S:2, cap:8, period:10, prog:100, on:true, out:'橡木原木×12 · 树苗×2'},
+  {id:'grape', ico:'orbGrape', name:'葡萄', group:'plant', kind:'果实', S:4, cap:64, period:10, prog:62, on:true, out:'葡萄×4'},
+  {id:'ic2', ico:'sapling', name:'橡胶树', group:'plant', kind:'作物', S:0, cap:64, period:10, prog:0, on:true, out:'', error:'不支持：IC2 作物需 CropCard 适配器'},
+  {id:'cow', ico:'mobCow', name:'牛', group:'ranch', kind:'牧场', S:4, cap:64, period:180, prog:100, on:true, out:'生牛肉×8 · 皮革×4 · 牛奶 ∞'},
+  {id:'sheep', ico:'mobSheepW', name:'羊·白', group:'ranch', kind:'牧场', S:2, cap:64, period:200, prog:35, on:false, out:'羊毛×2 · 生羊肉×2'},
+  {id:'zombie', ico:'mobZombie', name:'僵尸', group:'spawner', kind:'刷怪塔', S:12, cap:64, period:30, prog:55, on:true, out:'腐肉×36 · 铁锭×1'},
+  {id:'blaze', ico:'mobBlaze', name:'烈焰人', group:'spawner', kind:'刷怪塔', S:6, cap:64, period:90, prog:100, on:true, out:'烈焰棒×6'}
+];
+const ENERGY = [
+  {id:'gen1', name:'火力发电机', proto:'RF', dim:'主世界', coords:'(128,64,-35)', dir:'store', rate:'128 RF/t', rf:128},
+  {id:'geo', name:'地热发电机', proto:'EU', dim:'主世界', coords:'(33,64,-90)', dir:'store', rate:'512 EU/t', rf:2048},
+  {id:'wind', name:'风力动能发生机', proto:'EU', dim:'主世界', coords:'(40,64,-90)', dir:'store', rate:'64 EU/t', rf:256},
+  {id:'elec', name:'电炉', proto:'EU', dim:'主世界', coords:'(12,70,88)', dir:'take', rate:'512 EU/t', rf:2048},
+  {id:'mfe', name:'MFE', proto:'EU', dim:'主世界', coords:'(0,70,88)', dir:'take', rate:'128 EU/t', rf:512},
+  {id:'mfsu', name:'MFSU', proto:'EU', dim:'主世界', coords:'(0,70,88)', dir:'take', rate:'2048 EU/t', rf:8192},
+  {id:'charger', name:'充电台', proto:'EU', dim:'主世界', coords:'(12,70,88)', dir:'take', rate:'64 EU/t', rf:256},
+  {id:'matter', name:'物质生成器', proto:'EU', dim:'主世界', coords:'(15,70,88)', dir:'take', rate:'4096 EU/t', rf:16384}
+];
+const ACCEL = [
+  {id:'a1', type:'block', name:'电炉', coords:'主世界 (12,70,88)', radius:4, rate:4, remain:120, cov:4},
+  {id:'a2', type:'block', name:'小麦田', coords:'主世界 (130,64,-35)', radius:8, rate:8, remain:-1, cov:8},
+  {id:'a3', type:'block', name:'熔炉组', coords:'主世界 (33,64,-90)', radius:4, rate:2, remain:300, cov:4},
+  {id:'a4', type:'block', name:'刷石机', coords:'主世界 (40,64,-90)', radius:4, rate:2, remain:45, cov:4},
+  {id:'e1', type:'ent', name:'小牛', coords:'主世界 实体 #1042', rate:4, remain:60, cov:1},
+  {id:'e2', type:'ent', name:'鸡', coords:'主世界 实体 #1107', rate:2, remain:-1, cov:1}
+];
+const RADIUS_STEPS = [1,2,4,8,16];
+const RATE_STEPS = [2,4,8,16,32,64,128,256];
+const SHAPES = ['跟随','1×1 隧道','3×3','3×3 隧道','下阶梯','上阶梯'];
+const DIG_MODES = ['普通','增强','挖空'];
+const MODES = [
+  {id:0, name:'普通', tag:'单块 · 捕捉'},
+  {id:1, name:'连锁挖矿', tag:'形状范围连锁'},
+  {id:2, name:'设置电力', tag:'右键机器标记'},
+  {id:3, name:'整地', tag:'清上 · 填下'},
+  {id:4, name:'加速', tag:'方块 / 生物'}
+];
+const NAV = [
+  ['storage','仓库'],['workshop','工坊'],['facility','设施'],
+  ['world','世界'],['staff','手杖'],['settings','设置']
+];
+const PAGES = {
+  storage:{ title:'仓库', sub:'物品 / 资源 / 生物 / 背包' },
+  workshop:{ title:'工坊', sub:'合成 · 拆解 · 附魔' },
+  facility:{ title:'设施', sub:'种植 / 牧场 / 刷怪塔 · 统一产线表' },
+  world:{ title:'世界', sub:'能源标记 · 加速标记' },
+  staff:{ title:'手杖', sub:'五模式 · 参数按模式展开' },
+  settings:{ title:'设置', sub:'实时开关 · 配置项 · 接口' }
+};
+const HINTS = {
+  storage:'左键 选中 · 双击 取一组 · 右侧按钮 存入/全部取出 · 筛选循环: 全部→带NBT→资源→生物',
+  workshop:'合成: Shift 结果=批量 · 拆解: Shift=全收 · 附魔: 单包提交，全成或全不成',
+  facility:'手杖普通态右键生物=捕捉 · 同注册名合并 S+1 · 满 S 停收 · 异常行可重试',
+  world:'标记由手杖手势添加 · 拆除方块自动取消 · 存=机器→池 取=池→机器',
+  staff:'游戏内 Shift+右键 循环五态 · 本页点模式同样同步 · 改动即存即用',
+  settings:'实时项立即同步 · 标 cfg 的项需改 wheelchair.cfg 后重载'
+};
+
+const state = {
+  page:'storage',
+  storage:{ sel:'diamond', query:'', filter:'all', sort:'name', asc:true, journey:false },
+  keepNbt:false,
+  workshopTab:'craft', craftIdx:0, deconIdx:0,
+  ench:{ staged:{锋利:5, 抢夺:3}, limit:true, adaptive:true, xp:9900, search:'' },
+  facilityTab:'all',
+  worldTab:'energy', energyFilter:'all', accelOn:true,
+  staff:{ mode:1, silk:false, fortune:3, range:8, shape:0, digmode:0, time:120 }
+};
+const FILTERS = [['all','全部'],['nbt','带NBT'],['res','资源'],['mob','生物']];
+const SORTS = [['name','名称'],['count','数量'],['type','类型'],['insert','插入']];
+
+/* ───────────────────────── 工具 ───────────────────────── */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function fmt(n){
+  if(n === Infinity) return '∞';
+  if(typeof n !== 'number') return String(n);
+  if(n >= 1e6) return (n/1e6).toFixed(1).replace(/\.0$/,'') + 'M';
+  if(n >= 1e4) return (n/1000).toFixed(1).replace(/\.0$/,'') + 'K';
+  return n.toLocaleString('en-US');
+}
+/* 槽位角标：MC 16px 槽放不下 1,024，用 K/M 缩写 (BigCountRenderItem 同义) */
+function fmtSlot(n){
+  if(n === Infinity) return '∞';
+  if(typeof n !== 'number') return String(n);
+  if(n >= 1e6) return (n/1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/,'') + 'M';
+  if(n >= 1000) return (n >= 10000 ? Math.round(n/1000) : (n/1000).toFixed(1).replace(/\.0$/,'')) + 'K';
+  return String(n);
+}
+const ROMAN = ['','I','II','III','IV','V','VI','VII','VIII','IX','X'];
+const roman = n => ROMAN[n] || String(n);
+let toastTimer = null;
+function toast(msg){
+  const t = $('#toast');
+  if(!t) return;
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.classList.remove('show'), 1900);
+}
+const readyCount = () => FACILITY.filter(l=>!l.error && l.on && l.prog >= 100).length;
+const lineStatus = l => l.error ? 'err' : !l.on ? 'pause' : l.prog >= 100 ? 'ready' : 'run';
+const modeById = id => MODES.find(m=>m.id === id) || MODES[0];
+function stepIn(arr, v, d){ let i = arr.indexOf(v); if(i < 0) i = 0; return arr[Math.min(arr.length-1, Math.max(0, i + d))]; }
+function icoTag(key, cls){ return `<img class="${cls||'ico16'}" src="${ICON[key]}" alt="" draggable="false">`; }
+
+/* ───────────────────────── 外壳 ───────────────────────── */
+function renderRail(){
+  let h = NAV.map(([id,n])=>`<button class="rtab ${state.page===id?'on':''}" data-act="nav" data-page="${id}">${n}</button>`).join('');
+  h += '<div class="rail-foot">O</div>';
+  $('#rail').innerHTML = h;
+}
+function renderTopbar(){
+  const pg = PAGES[state.page];
+  const st = state.storage;
+  const wideStats = `存储 1,284 · 经验 ${fmt(state.ench.xp)} · 待收 ${readyCount()} · RF 19.2M`;
+  const compStats = `XP ${fmt(state.ench.xp)} · 待收 ${readyCount()}`;
+  $('#topbar').innerHTML =
+    `<b class="ttl">轮椅终端 · ${pg.title}</b>` +
+    `<span class="tstat wide-only">${wideStats}</span>` +
+    `<span class="tstat comp-only">${compStats}</span>` +
+    `<span class="grow"></span>` +
+    `<button class="btn s closeb" data-act="close" title="关闭 (O)">X</button>`;
+}
+
+/* ───────────────────────── 仓库 ───────────────────────── */
+function getEntries(){
+  const st = state.storage;
+  let arr;
+  if(st.filter === 'mob') arr = MOBS.map(m=>({...m, isMob:true}));
+  else if(st.filter === 'res') arr = RES.map(r=>({...r, isRes:true}));
+  else {
+    arr = ITEMS.slice();
+    if(st.filter === 'nbt') arr = arr.filter(i=>i.nbt);
+  }
+  const q = st.query.trim().toLowerCase();
+  if(q) arr = arr.filter(i => (i.n + ' ' + i.uid + ' ' + i.id + ' ' + (i.entity||'') + ' ' + (i.variant||'')).toLowerCase().includes(q));
+  if(st.sort !== 'insert'){
+    const dir = st.asc ? 1 : -1;
+    arr.sort((a,b)=>{
+      if(st.sort === 'count') return ((typeof a.count==='number'?a.count:0) - (typeof b.count==='number'?b.count:0)) * dir;
+      if(st.sort === 'type') return String(a.uid).localeCompare(String(b.uid)) * dir;
+      return a.n.localeCompare(b.n, 'zh-Hans-CN') * dir;
+    });
+  }
+  return arr;
+}
+function findSel(id){
+  const r = RES.find(x=>x.id===id); if(r) return {...r, isRes:true};
+  const m = MOBS.find(x=>x.id===id); if(m) return {...m, isMob:true};
+  return ITEMS.find(x=>x.id===id) || ITEMS[0];
+}
+function slotTile(it){
+  const cnt = typeof it.count === 'number' ? fmtSlot(it.count) : it.count;
+  const sel = state.storage.sel === it.id;
+  return `<button class="slot ${sel?'sel':''}" data-act="sel" data-id="${it.id}" title="${esc(it.n)}${it.variant&&it.variant!=='—'?'（'+esc(it.variant)+'）':''} × ${cnt}">` +
+    `<img src="${ICON[it.ico]}" alt="" draggable="false">${it.nbt?'<i class="nbt"></i>':''}` +
+    `<span class="cnt">${cnt}</span></button>`;
+}
+function gridHtml(){
+  const arr = getEntries();
+  if(!arr.length) return '<span class="dim" style="font-size:8px">没有匹配条目</span>';
+  return arr.map(slotTile).join('');
+}
+function mobListHtml(){
+  const q = state.storage.query.trim().toLowerCase();
+  let arr = MOBS.slice();
+  if(q) arr = arr.filter(m => (m.n + ' ' + m.entity + ' ' + m.variant + ' ' + m.uid).toLowerCase().includes(q));
+  const total = arr.reduce((s,m)=>s + m.count, 0);
+  if(!arr.length) return '<div class="mobhead">生物仓库</div><span class="dim" style="font-size:8px">没有匹配的生物</span>';
+  return '<div class="mobhead">生物仓库 · ' + arr.length + ' 种 / 共 ' + total + ' 只 · 手杖普通态右键捕捉入库</div>' +
+    arr.map(m=>`<button class="mobrow ${state.storage.sel===m.id?'on':''}" data-act="sel" data-id="${m.id}">` +
+      `<img src="${ICON[m.ico]}" alt=""><span class="mname">${m.n}</span>` +
+      `<span class="ment">${m.entity}</span><span class="mvar">${m.variant==='—'?'':m.variant}</span><span class="mcnt">${m.count} 只</span></button>`).join('');
+}
+function inspHtml(sel){
+  if(sel.isMob){
+    return `<div class="drow"><div class="slot static sel"><img src="${ICON[sel.ico]}" alt=""></div>` +
+      `<div style="min-width:0"><div class="dname">${sel.n}${sel.variant!=='—'?'（'+sel.variant+'）':''}</div>` +
+      `<div class="duid">${sel.entity}</div><div class="dcount">${sel.count} 只</div></div></div>` +
+      `<div class="tags"><span class="tag">生物仓库</span><span class="tag">${sel.variant}</span></div>` +
+      `<div class="dbtns"><button class="btn s" data-act="take">取出 1 只</button><button class="btn s" data-act="takeall">全部取出</button></div>` +
+      `<div class="note7">手杖普通态右键生物捕捉入库（同注册名/变体合并）；可直接组成牧场/刷怪塔产线。</div>`;
+  }
+  const cnt = sel.isRes ? sel.count + (sel.unit?' '+sel.unit:'') : fmt(sel.count);
+  return `<div class="drow"><div class="slot static sel"><img src="${ICON[sel.ico]}" alt=""></div>` +
+    `<div style="min-width:0"><div class="dname">${sel.n}</div><div class="duid">${esc(sel.uid)}</div><div class="dcount">${cnt}</div></div></div>` +
+    `<div class="tags">${sel.isRes?'<span class="tag">资源账本</span>':''}${sel.nbt?'<span class="tag">NBT 原型</span>':''}${sel.count===Infinity?'<span class="tag rare">∞ 无限</span>':''}${sel.isRes?'':'<span class="tag">可堆叠</span>'}</div>` +
+    `<div class="dbtns"><button class="btn s" data-act="take">取出 ${sel.isRes?'1,000':'64'}</button>` +
+    `<button class="btn s" data-act="takeall">全部取出</button>` +
+    `${sel.isRes?'':'<button class="btn s" data-act="deposit">存入 64</button>'}</div>`;
+}
+function invDock(){
+  const cell = s => s && s.ico ? `<div class="slot static" title="背包槽"><img src="${ICON[s.ico]}" alt="" draggable="false">${s.c&&s.c>1?`<span class="cnt">${s.c}</span>`:''}</div>` : '<div class="slot static"></div>';
+  return `<div class="panel invdock"><span class="invlabel">背包</span><div class="invgrid">` +
+    `<div class="invrows">${INV_MAIN.map(cell).join('')}</div>` +
+    `<div class="invrows">${INV_HOT.map(cell).join('')}</div>` +
+    `</div></div>`;
+}
+function renderStorage(){
+  const st = state.storage;
+  const sel = findSel(st.sel);
+  const isMobFilter = st.filter === 'mob';
+  const filterN = (FILTERS.find(f=>f[0]===st.filter)||FILTERS[0])[1];
+  const sortN = (SORTS.find(s=>s[0]===st.sort)||SORTS[0])[1];
+  let h = `<div class="toolbar">
+    <div class="search"><input id="q" placeholder="搜索物品 / 资源 / 生物…" value="${esc(st.query)}"></div>
+    <button class="btn s" data-act="sort">排序:${sortN}</button>
+    <button class="btn s" data-act="sortdir" title="切换升降序">${st.asc?'↑':'↓'}</button>
+    <button class="btn s" data-act="filter">筛选:${filterN}</button>
+  </div>`;
+  h += `<div class="resbar">${RES.map(r=>`<button class="rchip ${st.sel===r.id?'on':''}" data-act="sel" data-id="${r.id}">${icoTag(r.ico,'ricon')}&nbsp;${r.n} <b>${r.count}${r.unit?' '+r.unit:''}</b></button>`).join('')}</div>`;
+  h += `<div class="storage-wrap">
+    <div class="panel gridp"><div class="gridwrap">${isMobFilter ? `<div class="moblist" id="moblist">${mobListHtml()}</div>` : `<div class="grid" id="sgrid">${gridHtml()}</div>`}</div></div>
+    <div class="panel side">
+      ${inspHtml(sel)}
+      <div style="border-top:1px solid #999;padding-top:2px;display:flex;flex-direction:column;gap:1px">
+        <div class="kv"><span>种类</span><b>1,284/100,000</b></div>
+        <div class="kv"><span>NBT 原型</span><b>412/1,024KB</b></div>
+        <div class="bar" style="margin:1px 0"><i style="width:40%"></i></div>
+        <div class="kv"><span>AE2 存储桥</span><b class="okc">● 在线</b></div>
+        <div class="jrow"><button class="chk ${st.journey?'on':''}" data-act="toggle-journey"></button><span>旅途模式:${st.journey?'开':'关'}</span></div>
+      </div>
+    </div>
+  </div>` + invDock();
+  $('#page').innerHTML = h;
+  const q = $('#q');
+  if(q) q.addEventListener('input', ()=>{
+    state.storage.query = q.value;
+    const g = document.getElementById(state.storage.filter === 'mob' ? 'moblist' : 'sgrid');
+    if(g) g.innerHTML = state.storage.filter === 'mob' ? mobListHtml() : gridHtml();
+  });
+}
+
+/* ───────────────────────── 工坊 ───────────────────────── */
+function workshopTabs(){
+  const tabs = [['craft','合成'],['decon','拆解'],['ench','附魔']];
+  return `<div class="tabs">${tabs.map(([k,n])=>`<button class="btn ${state.workshopTab===k?'on':''}" data-act="wtab" data-t="${k}">${n}</button>`).join('')}` +
+    `<span class="dim" style="font-size:7px">${state.workshopTab==='craft'?'3×3 · 材料取自仓库':state.workshopTab==='decon'?'反合成 · 输出只读':'批量附魔 · 单包提交'}</span></div>`;
+}
+function renderCraft(){
+  const idx = state.craftIdx, r = CRAFT[idx];
+  const cells = r.grid.map(id => id ? `<div class="slot static"><img src="${ICON[id]}" alt=""><span class="cnt">1</span></div>` : '<div class="slot static"></div>').join('');
+  const mats = r.mats.map((m,i)=>`<div class="mat"><img src="${ICON[m[1]]}" alt="">${m[0]}<span class="mneed">×${m[2]}</span><span class="mhave">${fmt(r.stock[i])}</span></div>`).join('');
+  const picks = CRAFT.map((c,i)=>`<button class="pick ${i===idx?'on':''}" data-act="craft-pick" data-i="${i}"><img src="${ICON[c.ico]}" alt="">` +
+    `<span style="flex:1;min-width:0">${c.name} ×${c.out}<small>${c.note}</small></span>${i===idx?'<span class="tag">当前</span>':''}</button>`).join('');
+  return `<div class="tabs-row" style="display:none"></div>` + `<div class="work">
+    <div class="panel mainp">
+      <div class="craft-main">
+        <div class="craft-side">
+          <div class="cgrid">${cells}</div>
+          <div class="navrow"><button class="btn s" data-act="craft-prev">‹</button><span>${r.name}</span><button class="btn s" data-act="craft-next">›</button></div>
+        </div>
+        <div class="arrow light"></div>
+        <div class="resultcell"><div class="slot static"><img src="${ICON[r.ico]}" alt=""><span class="cnt">${r.out}</span></div><span class="aname">${r.name}</span></div>
+      </div>
+      <div class="wfoot"><button class="btn s" data-act="craft-once">合成一次</button><button class="btn s" data-act="craft-batch">Shift 批量</button><span class="dim" style="font-size:7px">可合成 4,160 次</span></div>
+    </div>
+    <div class="panel sidep">
+      <div class="panel-h">材料 / 配方</div>
+      ${mats}
+      <div style="font-size:7px;color:#666;margin:2px 0 1px">匹配配方</div>
+      ${picks}
+      <div class="desc">材料自动扣自仓库，结果进背包。Shift 点击结果 = 整批合成。</div>
+    </div>
+  </div>`;
+}
+function renderDecon(){
+  const idx = state.deconIdx, d = DECON[idx];
+  let cells = '';
+  for(let i=0;i<9;i++){
+    const o = d.outs[i];
+    cells += o ? `<div class="slot static"><img src="${ICON[o.ico]}" alt=""><span class="cnt">${o.cnt}</span></div>` : '<div class="slot static"></div>';
+  }
+  const list = d.outs.map(o=>`<div class="mat"><img src="${ICON[o.ico]}" alt="">${o.n}<span class="mneed">×${o.cnt}</span></div>`).join('');
+  return `<div class="work">
+    <div class="panel mainp">
+      <div class="decon-main">
+        <div class="resultcell"><div class="slot static"><img src="${ICON[d.ico]}" alt=""></div><span class="aname">${d.name}</span></div>
+        <div class="arrow light"></div>
+        <div class="craft-side">
+          <div class="outgrid">${cells}</div>
+          <div class="navrow"><button class="btn s" data-act="decon-prev">‹</button><span>${d.variant}</span><button class="btn s" data-act="decon-next">›</button></div>
+        </div>
+      </div>
+      <div class="wfoot"><button class="btn s" data-act="decon-all">全部收下</button><button class="btn s" data-act="decon-once">只收 1 份</button><span class="dim" style="font-size:7px">输出格只读</span></div>
+    </div>
+    <div class="panel sidep">
+      <div class="panel-h">拆解结果</div>
+      ${list}
+      <div class="desc">同输入多配方时用 ‹ › 循环变体；输出由配方聚合重算（三重防复制）；Shift = 全部材料入背包。</div>
+    </div>
+  </div>`;
+}
+function enchLevel(e){ return Object.prototype.hasOwnProperty.call(state.ench.staged, e.name) ? state.ench.staged[e.name] : e.cur; }
+function enchMax(e){ return state.ench.limit ? e.max : 255; }
+function enchPrice(e){ const d = enchLevel(e) - e.cur; return d > 0 ? d * e.cost : 0; }
+function enchRows(){
+  const q = state.ench.search.trim().toLowerCase();
+  const list = ECH.filter(e=>!q || e.name.toLowerCase().includes(q));
+  if(!list.length) return '<div class="dim" style="font-size:8px;padding:2px">没有匹配的附魔</div>';
+  return list.map(e=>{
+    const lv = enchLevel(e);
+    const other = e.conflict ? ECH.find(x=>x.name === e.conflict) : null;
+    const conflict = other && enchLevel(other) > 0;
+    const changed = lv !== e.cur;
+    const cls = conflict ? 'conf' : changed ? 'changed' : (e.cur > 0 ? 'have' : '');
+    const price = enchPrice(e);
+    return `<div class="erow ${cls}">
+      <div class="einfo">${e.name} <small>${e.cur>0?'Lv'+roman(e.cur):'0'}${conflict?' · 互斥':''}</small></div>
+      <div class="ecost">${price ? price+'点' : ''}</div>
+      <div class="stepper">
+        <button class="btn s" data-act="ench-step" data-name="${e.name}" data-d="-1">−</button>
+        <input class="input num" data-ench="${e.name}" value="${lv}" inputmode="numeric">
+        <button class="btn s" data-act="ench-step" data-name="${e.name}" data-d="1">+</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+function enchChanges(){
+  return ECH.filter(e=>Object.prototype.hasOwnProperty.call(state.ench.staged, e.name) && state.ench.staged[e.name] !== e.cur);
+}
+function renderEnchChanges(){
+  const changes = enchChanges();
+  const total = changes.reduce((s,e)=>s + enchPrice(e), 0);
+  const box = $('#echchanges'); if(box){
+    box.innerHTML = changes.length ? changes.map(e=>{
+      const lv = state.ench.staged[e.name];
+      return `<div class="change"><span>${e.name} ${e.cur>0?roman(e.cur):'0'}→${lv>0?roman(lv):'0'}</span><span class="dim">${enchPrice(e)}</span><button class="rm" data-act="ench-revert" data-name="${e.name}">x</button></div>`;
+    }).join('') : '<div class="dim" style="font-size:7px;line-height:10px">暂无待应用改动。点右侧 +/- 或输入等级。</div>';
+  }
+  const tot = $('#echtotal'); if(tot) tot.textContent = total + ' 点';
+  const btn = $('#applybtn'); if(btn) btn.disabled = changes.length === 0;
+}
+function renderEnch(){
+  const xp = state.ench.xp;
+  const changes = enchChanges();
+  const total = changes.reduce((s,e)=>s + enchPrice(e), 0);
+  const h = workshopTabs() + `
+  <div class="panel ench-bar">
+    <div class="slot static"><img src="${ICON.swordDiamond}" alt=""></div>
+    <span style="font-size:8px;line-height:9px">钻石剑</span>
+    <span class="xp" style="margin-left:2px">经验 ${fmt(xp)}</span>
+    <span class="grow"></span>
+    <button class="btn s" data-act="xp-dep">存1级</button>
+    <button class="btn s" data-act="xp-wdr">取1级</button>
+    <button class="btn s" data-act="xp-all">取全部</button>
+    <button class="btn s ${state.ench.limit?'on':''}" data-act="toggle-limit" title="遵守附魔自身上限">上限:${state.ench.limit?'开':'关'}</button>
+    <button class="btn s ${state.ench.adaptive?'on':''}" data-act="toggle-adaptive" title="按目标物品适配">适配:${state.ench.adaptive?'开':'关'}</button>
+  </div>
+  <div class="work">
+    <div class="panel mainp" style="display:flex;flex-direction:column">
+      <div class="panel-h"><span>附魔列表</span><input id="esearch" class="input" style="flex:1;height:10px;line-height:8px" placeholder="搜索附魔…" value="${esc(state.ench.search)}"></div>
+      <div class="ench-list" id="elist">${enchRows()}</div>
+    </div>
+    <div class="panel pendp">
+      <div class="panel-h">待应用</div>
+      <div class="pend-list" id="echchanges"></div>
+      <div class="pend-foot">
+        <div class="ptotal"><span>合计消耗</span><b id="echtotal">${total} 点</b></div>
+        <button class="btn s" id="applybtn" data-act="apply-ench" style="width:100%;height:12px;margin-top:2px" ${changes.length?'':'disabled'}>应用附魔</button>
+        <div class="desc" style="margin-top:2px">单包提交：全成或全不成。<br>Shift 应用 = 强制突破互斥（红色行）。</div>
+      </div>
+    </div>
+  </div>` + invDock();
+  $('#page').innerHTML = h;
+  const es = $('#esearch');
+  if(es) es.addEventListener('input', ()=>{ state.ench.search = es.value; const l = $('#elist'); if(l) l.innerHTML = enchRows(); });
+  renderEnchChanges();
+}
+function renderWorkshop(){
+  if(state.workshopTab === 'ench'){ renderEnch(); return; }
+  const body = state.workshopTab === 'craft' ? renderCraft() : renderDecon();
+  $('#page').innerHTML = workshopTabs() + body + invDock();
+}
+
+/* ───────────────────────── 设施 ───────────────────────── */
+function renderFacility(){
+  const groups = [['all','全部'],['plant','种植'],['ranch','牧场'],['spawner','刷怪塔']];
+  const cnt = g => g === 'all' ? FACILITY.length : FACILITY.filter(l=>l.group === g).length;
+  const errs = FACILITY.filter(l=>l.error).length;
+  const ready = readyCount();
+  const rows = FACILITY.map((l,i)=>({l,i})).filter(({l})=>state.facilityTab === 'all' || l.group === state.facilityTab);
+  let h = `<div class="ftool"><span>产线 <b>${FACILITY.length}</b></span><span>待收 <b class="rare">${ready}</b></span>` +
+    `<span>异常 <b class="${errs?'hot':''}">${errs}</b></span>` +
+    `<span class="grow"></span><button class="btn s ${ready?'hot':''}" data-act="harvest-all" ${ready?'':'disabled'}>一键收获(${ready})</button>` +
+    `<button class="btn s" data-act="goto-mobwh">生物库</button></div>`;
+  h += `<div class="filters">${groups.map(([k,n])=>`<button class="btn s ${state.facilityTab===k?'on':''}" data-act="ftab" data-t="${k}">${n}(${cnt(k)})</button>`).join('')}` +
+    `<span class="dim" style="font-size:7px">周期 10s · S上限 64</span></div>`;
+  h += `<div class="flist">`;
+  if(!rows.length) h += '<div class="dim" style="font-size:8px;padding:2px">该分类暂无产线</div>';
+  rows.forEach(({l,i})=>{
+    const st = lineStatus(l);
+    const progTxt = st === 'err' ? '' : st === 'pause' ? '已暂停' : st === 'ready' ? '可收获' : l.prog + '% · ' + Math.ceil(l.period * (1 - l.prog/100)) + 's';
+    const btns = l.error
+      ? `<button class="btn s" data-act="retry-line" data-i="${i}">重试</button><button class="btn s" data-act="remove-line" data-i="${i}">移除</button>`
+      : `<button class="btn s ${st==='ready'?'hot':''}" data-act="harvest-line" data-i="${i}">收获</button>` +
+        `<button class="btn s" data-act="toggle-line" data-i="${i}">${l.on?'暂停':'继续'}</button>` +
+        `<button class="btn s" data-act="remove-line" data-i="${i}">X</button>`;
+    h += `<div class="frow ${st}">
+      <i class="dot ${st}"></i><img class="fico" src="${ICON[l.ico]}" alt="">
+      <div class="frow-mid">
+        <div class="fm1"><b>${l.name}</b><span class="tag">${l.kind}</span>${st==='ready'?'<span class="tag rare">可收获</span>':''}${st==='err'?'<span class="tag hot">错误</span>':''}</div>
+        <div class="fm2">${st==='err' ? l.error : `<span class="bar w30"><i style="width:${Math.min(100,l.prog)}%"></i></span><span>${progTxt}</span><span>S ${l.S}/${l.cap}${l.S>=l.cap?' 满':''}</span><span style="overflow:hidden;text-overflow:ellipsis">${l.out}</span>`}</div>
+      </div>
+      <div class="fbtns">${btns}</div>
+    </div>`;
+  });
+  h += '</div>';
+  $('#page').innerHTML = h;
+}
+
+/* ───────────────────────── 世界 ───────────────────────── */
+function renderWorld(){
+  const tab = state.worldTab;
+  let h = `<div class="tabs">
+    <button class="btn s ${tab==='energy'?'on':''}" data-act="rtab" data-t="energy">能源标记(${ENERGY.length})</button>
+    <button class="btn s ${tab==='accel'?'on':''}" data-act="rtab" data-t="accel">加速标记(${ACCEL.length})</button>
+    <span class="grow"></span>
+    <button class="btn s" data-act="goto-staff" data-m="${tab==='energy'?2:4}">手杖·${tab==='energy'?'设置电力':'加速'}</button>
+  </div>`;
+  if(tab === 'energy'){
+    const store = ENERGY.filter(e=>e.dir==='store').length, take = ENERGY.length - store;
+    const totalRf = ENERGY.reduce((s,e)=>s + e.rf, 0);
+    const fN = state.energyFilter === 'all' ? '全部' : state.energyFilter === 'store' ? '存' : '取';
+    const list = ENERGY.map((e,i)=>({e,i})).filter(({e})=>state.energyFilter === 'all' || e.dir === state.energyFilter);
+    h += `<div class="panel"><div class="sumline"><span>能源池 <b class="rare">19.2M RF</b></span>` +
+      `<span>存 <b class="okc">${store}</b> / 取 <b class="hot">${take}</b></span>` +
+      `<span>≈ <b class="g">${fmt(totalRf)} RF/t</b></span><span>EU→RF <b class="g">1:4</b></span></div></div>`;
+    h += `<div class="filters"><button class="btn s" data-act="efilter">筛选:${fN}</button>` +
+      `<span class="dim" style="font-size:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">右键机器: 标记 → 再点翻转 存⇄取 → 三击取消</span></div>`;
+    h += `<div class="mlist">`;
+    if(!list.length) h += '<div class="dim" style="font-size:8px;padding:2px">该方向下暂无标记</div>';
+    list.forEach(({e,i})=>{
+      h += `<div class="mrow"><span class="dir ${e.dir}">${e.dir==='store'?'存':'取'}</span>
+        <div class="minfo"><div class="mi1"><b>${e.name}</b> <span class="tag">${e.proto}</span></div>
+        <div class="mi2">${e.dim} ${e.coords} · ${e.rate}${e.proto==='EU'?' · ≈'+fmt(e.rf)+' RF/t':''}</div></div>
+        <button class="btn s" data-act="remove-energy" data-i="${i}" title="取消标记">X</button></div>`;
+    });
+    h += '</div>';
+  } else {
+    const blocks = ACCEL.filter(a=>a.type==='block').length;
+    const load = ACCEL.reduce((s,a)=>s + a.cov * (a.rate - 1), 0);
+    h += `<div class="panel"><div class="sumline">
+      <span style="display:inline-flex;align-items:center;gap:2px"><button class="chk ${state.accelOn?'on':''}" data-act="toggle-accel-global"></button>全局加速:${state.accelOn?'开':'关'}</span>
+      <span>标记 <b>${ACCEL.length}</b> (区域 ${blocks}/单体 ${ACCEL.length-blocks})</span>
+      <span>负载 <b class="rare">${load}/t</b></span></div></div>`;
+    h += `<div class="filters"><span class="dim" style="font-size:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">手杖加速：右键方块=区域 / 生物=单体；再点移除；时长在手杖页</span></div>`;
+    h += `<div class="mlist">`;
+    ACCEL.forEach((a,i)=>{
+      const isBlock = a.type === 'block';
+      h += `<div class="mrow"><span class="tag">${isBlock?'区域':'单体'}</span>
+        <div class="minfo"><div class="mi1"><b>${a.name}</b></div>
+        <div class="mi2">${a.coords} · 剩余 ${a.remain<0?'永久':a.remain+'s'} · 负载 ${a.cov*(a.rate-1)}/t</div></div>
+        <div class="mctl">
+          ${isBlock?`<span class="mchip"><button class="btn s" data-act="adj-radius" data-i="${i}" data-d="-1">-</button><span>${a.radius}格</span><button class="btn s" data-act="adj-radius" data-i="${i}" data-d="1">+</button></span>`:''}
+          <span class="mchip"><button class="btn s" data-act="adj-rate" data-i="${i}" data-d="-1">-</button><span>×${a.rate}</span><button class="btn s" data-act="adj-rate" data-i="${i}" data-d="1">+</button></span>
+          <button class="btn s" data-act="remove-accel" data-i="${i}">X</button>
+        </div></div>`;
+    });
+    h += '</div>';
+  }
+  $('#page').innerHTML = h;
+}
+
+/* ───────────────────────── 手杖 ───────────────────────── */
+function staffDetail(){
+  const s = state.staff;
+  if(s.mode === 0){
+    return `<div class="gesture"><span class="kbd">左键</span><div><b>单块采掘</b><small>直接破坏方块，掉落进背包（不入仓库）；受采掘基础影响。</small></div></div>` +
+      `<div class="gesture"><span class="kbd">右键生物</span><div><b>捕捉进生物仓库</b><small>实体消失、同注册名/变体合并 +1；可直接作为牧场/刷怪塔产线。</small></div></div>` +
+      `<div class="help">普通模式是唯一可捕捉生物的模式；游戏内 Shift+右键 循环切换五态。</div>`;
+  }
+  if(s.mode === 1){
+    return `<div class="prow"><b>范围</b><span class="stepper"><button class="btn s" data-act="range-step" data-d="-1">-</button><input class="input num" data-num="range" value="${s.range}"><button class="btn s" data-act="range-step" data-d="1">+</button></span><span class="dim">1~64</span></div>` +
+      `<div class="prow"><b>形状</b>${SHAPES.map((n,i)=>`<button class="btn s ${s.shape===i?'on':''}" data-act="shape-set" data-v="${i}">${n}</button>`).join('')}</div>` +
+      `<div class="prow"><b>挖法</b>${DIG_MODES.map((n,i)=>`<button class="btn s ${s.digmode===i?'on':''}" data-act="digmode-set" data-v="${i}">${n}</button>`).join('')}</div>` +
+      `<div class="help">${['同类型：跟随=相邻连通 · 形状内同类型 / 增强=范围内同类型，不要求相邻 / 挖空=形状或范围内全部无 NBT 方块'][0]}</div>` +
+      `<div class="help">左键触发连锁；移动即停；掉落直入仓库；跳过带 TE 的容器/机器；128 块/刻分帧。</div>`;
+  }
+  if(s.mode === 2){
+    return `<div class="gesture"><span class="kbd">右键 x1</span><div><b>标记</b><small>识别 RF / EU 机器，自动判方向（发电=存、耗电=取）。</small></div></div>` +
+      `<div class="gesture"><span class="kbd">右键 x2</span><div><b>翻转方向</b><small>存 ⇄ 取。</small></div></div>` +
+      `<div class="gesture"><span class="kbd">右键 x3</span><div><b>取消标记</b><small>也可在 世界·能源标记 页点 X。</small></div></div>` +
+      `<div class="help">世界内标记：绿=存（机器→池），红=取（池→机器）；拆除方块自动取消。</div>` +
+      `<div><button class="btn s" data-act="goto-world" data-t="energy">→ 能源标记列表 (${ENERGY.length})</button></div>`;
+  }
+  if(s.mode === 3){
+    return `<div class="gesture"><span class="kbd">右键任意处</span><div><b>整地</b><small>站脚所在区块：脚平面以上无 NBT 方块全部清理入仓库；脚平面以下空气/水填泥土至基岩。</small></div></div>` +
+      `<div class="help">保留容器与机器（带 TE 不动）；每刻扫 16 条 x 切片分帧；清理掉落按采掘基础（精准/时运）结算。</div>`;
+  }
+  return `<div class="prow"><b>时长</b><span class="stepper"><button class="btn s" data-act="time-step" data-d="-1">-</button><input class="input num" data-num="time" value="${s.time}"><button class="btn s" data-act="time-step" data-d="1">+</button></span><span class="dim">秒 · -1=永久</span></div>` +
+    `<div class="prow"><b>快捷</b>${[[-1,'永久'],[60,'60s'],[120,'120s'],[300,'300s']].map(([v,n])=>`<button class="btn s ${s.time===v?'on':''}" data-act="time-preset" data-v="${v}">${n}</button>`).join('')}</div>` +
+    `<div class="gesture"><span class="kbd">右键方块</span><div><b>区域加速</b><small>以目标方块为中心标记区域；半径/倍率在 世界·加速标记 页调。</small></div></div>` +
+    `<div class="gesture"><span class="kbd">右键生物</span><div><b>单体加速</b><small>只推该实体的计时器类 tick（不碰 AI/寻路/物理）。</small></div></div>` +
+    `<div class="help">再右键同一目标移除；时长按加入时刻固化。</div>` +
+    `<div><button class="btn s" data-act="goto-world" data-t="accel">→ 加速标记列表 (${ACCEL.length})</button></div>`;
+}
+function renderStaff(){
+  const s = state.staff;
+  const cur = modeById(s.mode);
+  let h = `<div class="modes">${MODES.map(m=>`<button class="mode ${s.mode===m.id?'on':''}" data-act="mode" data-m="${m.id}"><b>${m.name}</b><small>${m.tag}</small></button>`).join('')}</div>`;
+  h += `<div class="staff-wrap">
+    <div class="panel mode-detail">
+      <div class="panel-h"><span>模式 · ${cur.name}</span><span class="grow"></span><span style="font-size:7px;color:#666">Shift+右键 循环</span></div>
+      <div style="padding:2px 3px;display:flex;flex-direction:column;gap:2px">${staffDetail()}</div>
+    </div>
+    <div class="panel basep">
+      <div class="panel-h">采掘基础</div>
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <div class="gesture" style="align-items:center"><button class="chk ${s.silk?'on':''}" data-act="toggle-silk"></button><div><b>精准采集</b><small>开启后时运无效</small></div></div>
+        <div class="prow"><b>时运</b><span class="stepper"><button class="btn s" data-act="fort-step" data-d="-1">-</button><input class="input num" data-num="fortune" value="${s.fortune}"><button class="btn s" data-act="fort-step" data-d="1">+</button></span></div>
+        <div class="note7">0~255 · 作用于普通/连锁/整地掉落。改动整体提交手杖配置并同步物品名后缀。</div>
+      </div>
+    </div>
+  </div>`;
+  h += `<div class="panel refpanel">
+    <div class="panel-h">五态手势速查 <span style="color:#666;font-size:7px">左键 · 右键 · 说明</span></div>
+    <div class="refrow head"><span>模式</span><span>左键</span><span>右键</span><span>说明</span></div>
+    ${[[0,'单块(背包)','生物=捕捉','唯一捕捉模式'],[1,'形状范围连锁(仓库)','—','移动即停·跳过TE'],[2,'单块','机器=标记/翻转/取消','绿存·红取'],[3,'单块','任意处=清上填下','脚下区块·保容器'],[4,'单块','方块=区域/生物=单体','档位在世界页']].map(r=>
+      `<div class="refrow ${s.mode===r[0]?'on':''}"><b>${MODES[r[0]].name}</b><span>${r[1]}</span><span>${r[2]}</span><span>${r[3]}</span></div>`).join('')}
+  </div>`;
+  $('#page').innerHTML = h;
+}
+
+/* ───────────────────────── 设置 ───────────────────────── */
+function renderSettings(){
+  const st = state.storage, en = state.ench;
+  const h = `<div class="setgrid">
+    <div class="panel setp">
+      <div class="panel-h">存取策略 <span class="tag" style="margin-left:auto">实时</span></div>
+      <div class="srow"><div><b>旅途模式</b><small>取出不扣库存</small></div><button class="chk ${st.journey?'on':''}" data-act="toggle-journey"></button></div>
+      <div class="srow"><div><b>NBT 也免扣</b><small>默认带 NBT 照常扣</small></div><button class="chk ${state.keepNbt?'on':''}" data-act="toggle-keepnbt"></button></div>
+      <div class="desc">journey.enabled / keepNbtEnch</div>
+    </div>
+    <div class="panel setp">
+      <div class="panel-h">附魔 <span class="tag" style="margin-left:auto">实时</span></div>
+      <div class="srow"><div><b>上限等级</b><small>开=游戏上限 · 关=可到255</small></div><button class="chk ${en.limit?'on':''}" data-act="toggle-limit"></button></div>
+      <div class="srow"><div><b>适配筛选</b><small>只列目标物品可用附魔</small></div><button class="chk ${en.adaptive?'on':''}" data-act="toggle-adaptive"></button></div>
+      <div class="desc">ench.limitLevels / 客户端适配</div>
+    </div>
+    <div class="panel setp">
+      <div class="panel-h">能源 <span class="tag" style="margin-left:auto">wheelchair.cfg</span></div>
+      <div class="kv"><span>EU → RF 换算</span><b>× 4</b></div>
+      <div class="kv"><span>能源池</span><b>RF (EU 已按×4合并)</b></div>
+      <div class="desc">energy.euToRf</div>
+    </div>
+    <div class="panel setp">
+      <div class="panel-h">设施 <span class="tag" style="margin-left:auto">wheelchair.cfg</span></div>
+      <div class="kv"><span>结算周期</span><b>10 秒 (200t)</b></div>
+      <div class="kv"><span>S 库存上限</span><b>64</b></div>
+      <div class="kv"><span>击杀预算</span><b>64/tick 超出顺延</b></div>
+      <div class="desc">facility.periodSeconds / cap</div>
+    </div>
+    <div class="panel setp">
+      <div class="panel-h">存储 <span class="tag" style="margin-left:auto">wheelchair.cfg</span></div>
+      <div class="kv"><span>种类</span><b>1,284 / 100,000</b></div>
+      <div class="kv"><span>NBT 原型</span><b>412 / 1,024 KB</b></div>
+      <div class="bar" style="margin:1px 0"><i style="width:40%"></i></div>
+      <div class="kv"><span>单项上限</span><b>4 KB</b></div>
+      <div class="desc">storage.maxProtoItemKB / protoBudgetKB；超限显式失败</div>
+    </div>
+    <div class="panel setp">
+      <div class="panel-h">接口与操作</div>
+      <div class="srow"><div><b>AE2 存储桥</b><small>wheelchair:ae_cell</small></div><span class="okc">● 在线</span></div>
+      <div class="srow"><div><b>终端快捷键</b><small>打开/关闭终端</small></div><span class="kbd">O</span></div>
+      <div class="srow"><div><b>手杖切换</b><small>任意处循环五态</small></div><span class="kbd">Shift+右键</span></div>
+      <div class="desc">AE2 缺席时桥自动跳过</div>
+    </div>
+  </div>`;
+  $('#page').innerHTML = h;
+}
+
+/* ───────────────────────── 动作 ───────────────────────── */
+function takeSelected(mode){
+  const st = state.storage;
+  const sel = findSel(st.sel);
+  if(sel.isRes){
+    toast(mode === 'all' ? `已取出全部 ${sel.n}（模拟）` : `已取出 1,000 ${sel.unit||sel.uid}（模拟）`);
+    return;
+  }
+  if(sel.isMob){
+    const m = sel;
+    if(m.count <= 0){ toast(`${m.n} 库存已空`); return; }
+    const n = mode === 'all' ? m.count : 1;
+    m.count -= n;
+    toast(`已取出 ${m.n}${m.variant!=='—'?'('+m.variant+')':''} ×${n}（刷怪蛋）`);
+    render(); return;
+  }
+  if(sel.count === Infinity){ toast(`${sel.n} 库存 ∞，取出不扣`); return; }
+  if(sel.count <= 0){ toast(`${sel.n} 已空`); return; }
+  const n = mode === 'all' ? sel.count : Math.min(64, sel.count);
+  if(st.journey){ toast(`旅途模式：取出 ${n}× ${sel.n}（库存保持 ${fmt(sel.count)}）`); return; }
+  sel.count -= n;
+  toast(mode === 'all' ? `已取出全部 ${fmt(n)}× ${sel.n}` : `已取出 ${n}× ${sel.n}（剩余 ${fmt(sel.count)}）`);
+  render();
+}
+const ACTIONS = {
+  nav(el){ state.page = el.dataset.page; render(); },
+  close(){ toast('按 O 可随时开关终端（原型示意）'); },
+
+  /* 仓库 */
+  sel(el){
+    const id = el.dataset.id, now = Date.now();
+    if(state.storage.sel === id && now - (state._lastSel||0) < 350 && !state._selTook){
+      state._selTook = true; takeSelected('one'); return;
+    }
+    state._lastSel = now; state._selTook = false; state.storage.sel = id; render();
+  },
+  filter(){
+    const i = FILTERS.findIndex(f=>f[0] === state.storage.filter);
+    const nf = FILTERS[(i+1) % FILTERS.length][0];
+    state.storage.filter = nf;
+    if(nf === 'mob') state.storage.sel = MOBS[0].id;
+    else if(nf === 'res') state.storage.sel = RES[0].id;
+    else if(MOBS.some(m=>m.id===state.storage.sel) || RES.some(r=>r.id===state.storage.sel)) state.storage.sel = ITEMS[0].id;
+    render();
+  },
+  sort(){
+    const i = SORTS.findIndex(s=>s[0] === state.storage.sort);
+    state.storage.sort = SORTS[(i+1) % SORTS.length][0]; render();
+  },
+  sortdir(){ state.storage.asc = !state.storage.asc; render(); },
+  take(){ takeSelected('one'); },
+  takeall(){ takeSelected('all'); },
+  deposit(){
+    const sel = findSel(state.storage.sel);
+    if(sel.isRes || sel.isMob){ toast('该类别不支持存入按钮（由系统/捕捉入库）'); return; }
+    if(sel.count === Infinity){ toast(`${sel.n} 库存 ∞，不再增加`); return; }
+    sel.count += 64;
+    toast(`已存入 64× ${sel.n}（现有 ${fmt(sel.count)}）`);
+    render();
+  },
+  'toggle-journey'(){ state.storage.journey = !state.storage.journey; toast('旅途模式：' + (state.storage.journey?'开（取出不扣）':'关')); render(); },
+
+  /* 工坊 */
+  wtab(el){ state.workshopTab = el.dataset.t; render(); },
+  'craft-prev'(){ state.craftIdx = (state.craftIdx + CRAFT.length - 1) % CRAFT.length; render(); },
+  'craft-next'(){ state.craftIdx = (state.craftIdx + 1) % CRAFT.length; render(); },
+  'craft-pick'(el){ state.craftIdx = +el.dataset.i; render(); },
+  'craft-once'(){ toast(`合成 ${CRAFT[state.craftIdx].name} ×1 → 背包`); },
+  'craft-batch'(){ toast(`批量合成 ${CRAFT[state.craftIdx].name} ×4,160（材料已扣）`); },
+  'decon-prev'(){ state.deconIdx = (state.deconIdx + DECON.length - 1) % DECON.length; render(); },
+  'decon-next'(){ state.deconIdx = (state.deconIdx + 1) % DECON.length; render(); },
+  'decon-all'(){ toast('全部收下：' + DECON[state.deconIdx].outs.map(o=>o.n+'×'+o.cnt).join('、')); },
+  'decon-once'(){ toast('已收 1 份拆解产物'); },
+  'xp-dep'(){ state.ench.xp += 100; toast('已存入 1 级经验（+100 点）'); render(); },
+  'xp-wdr'(){ if(state.ench.xp < 100){ toast('存储经验不足 1 级'); return; } state.ench.xp -= 100; toast('已取出 1 级经验'); render(); },
+  'xp-all'(){ const n = state.ench.xp; state.ench.xp = 0; toast(`已取出全部经验：${fmt(n)} 点`); render(); },
+  'ench-step'(el){
+    const e = ECH.find(x=>x.name === el.dataset.name); if(!e) return;
+    let v = Math.max(0, Math.min(enchMax(e), enchLevel(e) + (+el.dataset.d)));
+    if(v === e.cur) delete state.ench.staged[e.name]; else state.ench.staged[e.name] = v;
+    render();
+  },
+  'ench-revert'(el){ delete state.ench.staged[el.dataset.name]; render(); },
+  'toggle-limit'(){
+    state.ench.limit = !state.ench.limit;
+    if(state.ench.limit){
+      for(const e of ECH){
+        const v = state.ench.staged[e.name];
+        if(v !== undefined && v > e.max){ if(e.max === e.cur) delete state.ench.staged[e.name]; else state.ench.staged[e.name] = e.max; }
+      }
+    }
+    render();
+  },
+  'toggle-adaptive'(){ state.ench.adaptive = !state.ench.adaptive; render(); },
+  'apply-ench'(){
+    const changes = enchChanges();
+    if(!changes.length){ toast('没有待应用的改动'); return; }
+    const total = changes.reduce((s,e)=>s + enchPrice(e), 0);
+    if(state.ench.xp < total){ toast('经验不足，无法应用'); return; }
+    const names = changes.map(e=>`${e.name}${roman(state.ench.staged[e.name])}`).join('·');
+    changes.forEach(e=>{ e.cur = state.ench.staged[e.name]; });
+    state.ench.staged = {}; state.ench.xp -= total;
+    toast(`附魔已应用：${names} · 消耗 ${total} 点经验`);
+    render();
+  },
+
+  /* 设施 */
+  ftab(el){ state.facilityTab = el.dataset.t; render(); },
+  'goto-mobwh'(){ state.page = 'storage'; state.storage.filter = 'mob'; state.storage.sel = MOBS[0].id; render(); },
+  'harvest-line'(el){ const l = FACILITY[+el.dataset.i]; if(!l || l.error) return; l.prog = 0; toast(`已结算：${l.name} ×${Math.max(1,l.S)} → 仓库`); render(); },
+  'harvest-all'(){ let n = 0; FACILITY.forEach(l=>{ if(!l.error && l.on && l.prog >= 100){ l.prog = 0; n++; } }); if(!n){ toast('没有可收获的产线'); return; } toast(`一键收获 ${n} 条产线 → 仓库`); render(); },
+  'toggle-line'(el){ const l = FACILITY[+el.dataset.i]; if(!l) return; l.on = !l.on; toast(`${l.name}：${l.on?'继续运转':'已暂停'}`); render(); },
+  'retry-line'(el){ const l = FACILITY[+el.dataset.i]; if(!l) return; l.error = null; l.prog = 0; l.on = true; toast(`${l.name}：已重新采样并加入队列`); render(); },
+  'remove-line'(el){ const i = +el.dataset.i, l = FACILITY[i]; if(!l) return; FACILITY.splice(i,1); toast(`已移除产线：${l.name}`); render(); },
+
+  /* 世界 */
+  rtab(el){ state.worldTab = el.dataset.t; render(); },
+  efilter(){ const order = ['all','store','take']; state.energyFilter = order[(order.indexOf(state.energyFilter) + 1) % 3]; render(); },
+  'remove-energy'(el){ const i = +el.dataset.i, m = ENERGY[i]; if(!m) return; ENERGY.splice(i,1); toast(`已取消标记：${m.name}`); render(); },
+  'toggle-accel-global'(){ state.accelOn = !state.accelOn; toast('全局加速：' + (state.accelOn?'开':'关')); render(); },
+  'adj-radius'(el){ const a = ACCEL[+el.dataset.i]; if(!a) return; a.radius = stepIn(RADIUS_STEPS, a.radius, +el.dataset.d); render(); },
+  'adj-rate'(el){ const a = ACCEL[+el.dataset.i]; if(!a) return; a.rate = stepIn(RATE_STEPS, a.rate, +el.dataset.d); render(); },
+  'remove-accel'(el){ const i = +el.dataset.i, a = ACCEL[i]; if(!a) return; ACCEL.splice(i,1); toast(`已移除加速：${a.name}`); render(); },
+  'goto-staff'(el){ state.page = 'staff'; state.staff.mode = +el.dataset.m; render(); },
+  'goto-world'(el){ state.page = 'world'; state.worldTab = el.dataset.t || 'energy'; render(); },
+
+  /* 手杖 */
+  mode(el){ state.staff.mode = +el.dataset.m; toast('手杖模式：' + modeById(state.staff.mode).name); render(); },
+  'toggle-silk'(){ state.staff.silk = !state.staff.silk; toast('精准采集：' + (state.staff.silk?'开（时运无效）':'关')); render(); },
+  'fort-step'(el){ state.staff.fortune = Math.max(0, Math.min(255, state.staff.fortune + (+el.dataset.d))); render(); },
+  'range-step'(el){ state.staff.range = Math.max(1, Math.min(64, state.staff.range + (+el.dataset.d))); render(); },
+  'shape-set'(el){ state.staff.shape = +el.dataset.v; render(); },
+  'digmode-set'(el){ state.staff.digmode = +el.dataset.v; render(); },
+  'time-step'(el){ state.staff.time = Math.max(-1, Math.min(86400, state.staff.time + (+el.dataset.d))); render(); },
+  'time-preset'(el){ state.staff.time = +el.dataset.v; toast('加速时长：' + (state.staff.time < 0 ? '永久' : state.staff.time + ' 秒')); render(); },
+  'toggle-keepnbt'(){ state.keepNbt = !state.keepNbt; toast('NBT 免扣：' + (state.keepNbt?'开':'关')); render(); }
+};
+
+/* ───────────────────────── 事件 & 渲染 ───────────────────────── */
+function render(){
+  document.getElementById('rail').innerHTML = '';
+  renderRail();
+  renderTopbar();
+  const pg = PAGES[state.page];
+  PAGES[state.page].render();
+  const hints = HINTS[state.page];
+  const hf = $('#hints');
+  if(hf) hf.textContent = hints;
+}
+const RENDERERS = {
+  storage:renderStorage, workshop:renderWorkshop, facility:renderFacility,
+  world:renderWorld, staff:renderStaff, settings:renderSettings
+};
+Object.keys(RENDERERS).forEach(k=>{ PAGES[k].render = RENDERERS[k]; });
+
+document.addEventListener('click', e=>{
+  const el = e.target.closest('[data-act]');
+  if(!el) return;
+  const fn = ACTIONS[el.dataset.act];
+  if(fn) fn(el, e);
+});
+document.addEventListener('change', e=>{
+  const el = e.target;
+  if(el.dataset.num === 'fortune'){
+    const v = parseInt(el.value,10); state.staff.fortune = isNaN(v)?0:Math.max(0,Math.min(255,v)); render(); return;
+  }
+  if(el.dataset.num === 'range'){
+    const v = parseInt(el.value,10); state.staff.range = isNaN(v)?8:Math.max(1,Math.min(64,v)); render(); return;
+  }
+  if(el.dataset.num === 'time'){
+    const v = parseInt(el.value,10); state.staff.time = isNaN(v)?120:Math.max(-1,Math.min(86400,v)); render(); return;
+  }
+  if(el.dataset.ench){
+    const e = ECH.find(x=>x.name === el.dataset.ench); if(!e) return;
+    let v = parseInt(el.value,10); if(isNaN(v)) v = 0;
+    v = Math.max(0, Math.min(enchMax(e), v));
+    if(v === e.cur) delete state.ench.staged[e.name]; else state.ench.staged[e.name] = v;
+    render();
+  }
+});
+
+/* ───────────────────────── 模拟器外壳 ───────────────────────── */
+const RESOLUTIONS = [[854,480],[1280,720],[1366,768],[1600,900],[1920,1080],[2560,1440],[3840,2160]];
+function queryStr(){
+  return 'res='+QS.rw+'x'+QS.rh+'&gs='+QS.gs+'&uni='+QS.uni+'&z='+QS.z;
+}
+function goParam(k, v){
+  const parts = queryStr().split('&').filter(x=>x.indexOf(k+'=') !== 0);
+  parts.push(k+'='+v);
+  location.href = location.pathname + '?' + parts.join('&');
+}
+function initShell(){
+  const bar = document.getElementById('bar');
+  let ri = 0; RESOLUTIONS.forEach((r,i)=>{ if(r[0]===QS.rw && r[1]===QS.rh) ri = i; });
+  const nextRes = RESOLUTIONS[(ri+1) % RESOLUTIONS.length];
+  const mk = (label, act) => { const b = document.createElement('button'); b.className='cbtn'; b.textContent=label; b.onclick=act; bar.appendChild(b); };
+  mk('窗口 '+QS.rw+'×'+QS.rh, ()=>goParam('res', nextRes[0]+'x'+nextRes[1]));
+  mk('缩放 '+(QS.gs===0?'自动':QS.gs), ()=>goParam('gs', (QS.gs+1)%4));
+  mk('Unicode '+(QS.uni?'开':'关'), ()=>goParam('uni', QS.uni?0:1));
+  mk('预览×'+QS.z, ()=>goParam('z', QS.z>=4?1:QS.z+1));
+
+  const gui = document.getElementById('gui');
+  gui.classList.toggle('wide', WIDE);
+  gui.style.width = CW + 'px';
+  gui.style.height = CH + 'px';
+  gui.style.zoom = QS.z;
+  const scr = document.getElementById('scr');
+  scr.style.width = (CW * QS.z) + 'px';
+  scr.style.height = (CH * QS.z) + 'px';
+  gui.innerHTML =
+    '<div class="rail" id="rail"></div>' +
+    '<div class="main">' +
+      '<div class="topbar" id="topbar"></div>' +
+      '<div class="page" id="page"></div>' +
+      '<div class="hints" id="hints"></div>' +
+    '</div>' +
+    '<div class="toast" id="toast"></div>';
+
+  document.getElementById('cap').innerHTML =
+    '窗口 ' + QS.rw + '×' + QS.rh + ' · 缩放 ' + (QS.gs===0?'自动':QS.gs) + ' · Unicode ' + (QS.uni?'开':'关') +
+    ' → factor ' + FACTOR + ' → <b style="color:#ccc">画布 ' + CW + '×' + CH + ' GUI px</b> · ' +
+    (WIDE ? '宽屏布局' : '紧凑布局') + ' · 预览×' + QS.z +
+    '<br>宽度 ≥700 自动进宽屏（显示资源条 / 快查表 / 双列设置）；窄画布下资源账本用「筛选:资源」，其余靠内部滚动兜底。' +
+    '把「缩放」切到 2 档 + 预览×1 可看 960×540 宽屏。';
+  render();
+}
+initShell();
+</script>
+</body>
+</html>

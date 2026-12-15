@@ -8,6 +8,7 @@ import io.netty.buffer.ByteBuf;
 
 import java.nio.charset.Charset;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -28,6 +29,9 @@ public class PacketStorageSync implements IMessage {
     public Map<String, byte[]> nbt = new HashMap<String, byte[]>();
     /** full payload: resource uid -> amount */
     public Map<String, Long> resEntries = new HashMap<String, Long>();
+    /** chunking: part is 0-based, parts is the chunk count of one snapshot */
+    public int part = 0;
+    public int parts = 1;
 
     /** per-entry NBT cap: bigger stacks fall back to the plain item display */
     private static final int MAX_SYNC_NBT = 8192;
@@ -45,6 +49,17 @@ public class PacketStorageSync implements IMessage {
                 resEntries.put(e.getKey(), Long.valueOf(e.getValue().longValue()));
             }
         }
+    }
+
+    /** chunk constructor (StorageNet.sendFull splits big snapshots) */
+    public PacketStorageSync(boolean full, Map<String, long[]> entries, Map<String, byte[]> nbt,
+                             Map<String, Long> resEntries, int part, int parts) {
+        this.full = full;
+        this.entries = entries;
+        this.nbt = nbt;
+        this.resEntries = resEntries;
+        this.part = part;
+        this.parts = parts;
     }
 
     /** single-item delta */
@@ -85,6 +100,8 @@ public class PacketStorageSync implements IMessage {
     public void fromBytes(ByteBuf buf) {
         full = buf.readBoolean();
         if (full) {
+            part = buf.readInt();
+            parts = buf.readInt();
             int n = buf.readInt();
             for (int i = 0; i < n; i++) {
                 String u = readUid(buf);
@@ -122,6 +139,8 @@ public class PacketStorageSync implements IMessage {
     public void toBytes(ByteBuf buf) {
         buf.writeBoolean(full);
         if (full) {
+            buf.writeInt(part);
+            buf.writeInt(parts);
             buf.writeInt(entries.size());
             for (Map.Entry<String, long[]> e : entries.entrySet()) {
                 writeUid(buf, e.getKey());
@@ -150,13 +169,33 @@ public class PacketStorageSync implements IMessage {
     }
 
     public static class Handler implements IMessageHandler<PacketStorageSync, IMessage> {
+        // chunk assembly (client thread only: fed by ClientTaskQueue)
+        private static Map<String, long[]> pEntries;
+        private static Map<String, byte[]> pNbt;
+        private static Map<String, Long> pRes;
+
         @Override
         public IMessage onMessage(final PacketStorageSync msg, MessageContext ctx) {
             // 1.7.10 simpleimpl calls handlers on the netty thread; hop to the client thread
             wheelchair.client.ClientTaskQueue.add(new Runnable() {
                 public void run() {
-                    if (msg.full) wheelchair.client.StorageMirror.setFull(msg.entries, msg.nbt, msg.resEntries);
-                    else wheelchair.client.StorageMirror.update(msg.uid, msg.count);
+                    if (msg.full) {
+                        if (msg.part == 0 || pEntries == null) {
+                            pEntries = new LinkedHashMap<String, long[]>();
+                            pNbt = new LinkedHashMap<String, byte[]>();
+                            pRes = new LinkedHashMap<String, Long>();
+                        }
+                        pEntries.putAll(msg.entries);
+                        pNbt.putAll(msg.nbt);
+                        pRes.putAll(msg.resEntries);
+                        if (msg.part < msg.parts - 1) return; // wait for the rest
+                        wheelchair.client.StorageMirror.setFull(pEntries, pNbt, pRes);
+                        pEntries = null;
+                        pNbt = null;
+                        pRes = null;
+                    } else {
+                        wheelchair.client.StorageMirror.update(msg.uid, msg.count);
+                    }
                     net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
                     if (mc.currentScreen instanceof wheelchair.client.GuiStoragePage) {
                         ((wheelchair.client.GuiStoragePage) mc.currentScreen).onStorageUpdate();

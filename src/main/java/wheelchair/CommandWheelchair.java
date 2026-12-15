@@ -28,12 +28,7 @@ public class CommandWheelchair extends CommandBase {
     }
 
     @Override
-    public int getRequiredPermissionLevel() { return 0; }
-
-    @Override
-    public boolean canCommandSenderUseCommand(net.minecraft.command.ICommandSender sender) {
-        return true; // usable by everyone, incl. non-cheat single player
-    }
+    public int getRequiredPermissionLevel() { return 2; } // op-only: giveres/facility/aecell/bot mutate global storage
 
     @Override
     public void processCommand(ICommandSender sender, String[] args) {
@@ -42,6 +37,8 @@ public class CommandWheelchair extends CommandBase {
 
         if (sub.equals("dump")) { tryDump(sender); return; }
         if (sub.equals("bot")) { handleBot(sender, args); return; }
+        if (sub.equals("facility")) { facility(sender, args); return; }
+        if (sub.equals("aecell")) { aecell(sender, args); return; }
 
         if (!(sender instanceof EntityPlayerMP)) {
             sender.addChatMessage(new ChatComponentText("This subcommand needs a player. Try: /wheelchair dump|bot"));
@@ -162,7 +159,8 @@ public class CommandWheelchair extends CommandBase {
         int i = 0;
         for (Map.Entry<String, Long> e : st.counts.entrySet()) {
             if (i++ >= 8) { sb.append("... (more)"); break; }
-            sb.append(e.getKey()).append("x").append(e.getValue()).append(' ');
+            sb.append(e.getKey()).append("x").append(
+                    e.getValue().longValue() == wheelchair.value.StorageData.INF ? "\u221e" : e.getValue()).append(' ');
         }
         p.addChatMessage(new ChatComponentText(sb.toString()));
         if (!st.resources.isEmpty()) resdump((EntityPlayerMP) p);
@@ -194,6 +192,259 @@ public class CommandWheelchair extends CommandBase {
         StringBuilder sb = new StringBuilder("resources: ");
         for (Map.Entry<String, Long> e : st.resources.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append(' ');
         p.addChatMessage(new ChatComponentText(sb.toString()));
+    }
+
+    /** /wheelchair facility <list|probe|add|release|remove|toggle|reseed|harvest> ... — 无 GUI 时的唯一操作面（§6）。
+     *  支持非玩家 sender（服务端控制台），此时跑在 overworld 上。 */
+    /** /wheelchair aecell <inject|extract|list> [modid:name] [n] — drives the REAL bridge
+     *  cell handler paths (same objects the AE2 network would use) for console verification. */
+    private void aecell(net.minecraft.command.ICommandSender p, String[] args) {
+        // 框架：CELL 只在 AE2 在场时注册（AeCompat.init 成功分支）；缺席时零痕迹，响亮拒绝
+        if (wheelchair.item.ItemAeCell.CELL == null) {
+            p.addChatMessage(new ChatComponentText("AE2 not present, bridge cell inactive"));
+            return;
+        }
+        String op = args.length < 2 ? "list" : args[1];
+        wheelchair.ae.WheelchairCellHandler handler = new wheelchair.ae.WheelchairCellHandler();
+        net.minecraft.item.ItemStack cellItem =
+                new net.minecraft.item.ItemStack(wheelchair.item.ItemAeCell.CELL);
+        appeng.api.storage.IMEInventoryHandler<appeng.api.storage.data.IAEItemStack> inv =
+                handler.getCellInventory(cellItem, null, appeng.api.storage.StorageChannel.ITEMS);
+        if (inv == null) { p.addChatMessage(new ChatComponentText("bridge init failed")); return; }
+
+        if (op.equals("list")) {
+            appeng.api.storage.data.IItemList<appeng.api.storage.data.IAEItemStack> list =
+                    appeng.api.AEApi.instance().storage().createItemList();
+            inv.getAvailableItems(list);
+            StringBuilder sb = new StringBuilder("ae list(" + list.size() + "): ");
+            int i = 0;
+            for (Object o : list) {
+                if (i++ >= 8) { sb.append("..."); break; }
+                appeng.api.storage.data.IAEItemStack s = (appeng.api.storage.data.IAEItemStack) o;
+                sb.append(s.getItemStack().getUnlocalizedName()).append("x")
+                        .append(s.getStackSize() == Long.MAX_VALUE / 2 ? "\u221e" : s.getStackSize()).append(' ');
+            }
+            p.addChatMessage(new ChatComponentText(sb.toString()));
+            cpw.mods.fml.common.FMLLog.info("[wheelchair] aecell: %s", sb.toString());
+            return;
+        }
+        if (args.length < 3) { p.addChatMessage(new ChatComponentText("usage: aecell <inject|extract|list> <modid:name> [n]")); return; }
+        net.minecraft.item.ItemStack proto = facilitySubject(
+                net.minecraft.server.MinecraftServer.getServer().worldServers[0], args[2] + "@0");
+        if (proto == null) { p.addChatMessage(new ChatComponentText("no item: " + args[2])); return; }
+        long n = 1;
+        try { n = Long.parseLong(args.length > 3 ? args[3] : "1"); } catch (Exception ignored) {}
+        appeng.api.storage.data.IAEItemStack req =
+                appeng.api.AEApi.instance().storage().createItemStack(proto);
+        req.setStackSize(n);
+        if (op.equals("inject")) {
+            appeng.api.storage.data.IAEItemStack rest =
+                    inv.injectItems(req, appeng.api.config.Actionable.MODULATE, null);
+            p.addChatMessage(new ChatComponentText("injected " + n + " rest="
+                    + (rest == null ? "0" : String.valueOf(rest.getStackSize()))));
+        } else if (op.equals("extract")) {
+            appeng.api.storage.data.IAEItemStack got =
+                    inv.extractItems(req, appeng.api.config.Actionable.MODULATE, null);
+            p.addChatMessage(new ChatComponentText("extracted "
+                    + (got == null ? "0" : String.valueOf(got.getStackSize())) + " of " + n));
+        } else {
+            p.addChatMessage(new ChatComponentText("usage: aecell <inject|extract|list> <modid:name> [n]"));
+        }
+    }
+
+    private void facility(net.minecraft.command.ICommandSender p, String[] args) {
+        net.minecraft.world.World world = p instanceof EntityPlayer
+                ? ((EntityPlayer) p).worldObj
+                : net.minecraft.server.MinecraftServer.getServer().worldServers[0];
+        wheelchair.value.FacilityHub hub = wheelchair.value.FacilityHub.get();
+        if (hub == null) { say(p, "facility hub not ready"); return; }
+        String op = args.length < 2 ? "list" : args[1];
+
+        if (op.equals("list")) {
+            if (hub.lines.isEmpty()) { say(p, "no facility lines"); return; }
+            wheelchair.value.StorageData st = wheelchair.value.StorageData.get(world);
+            for (int i = 0; i < hub.lines.size(); i++) {
+                wheelchair.value.FacilityLine l = hub.lines.get(i);
+                // 库存读产出而非底物：fruit 产物与底物不同物，读底物永远是 0
+                String stockUid = l.subject;
+                if (l.tpl.graft && st != null) {
+                    net.minecraft.item.Item prod = net.minecraft.item.Item.getItemById(l.tpl.productId);
+                    if (prod != null) stockUid = st.uidOf(new net.minecraft.item.ItemStack(prod, 1, l.tpl.productMeta));
+                }
+                boolean mobLine = "mob".equals(l.type);
+                say(p, "#" + (i + 1) + " " + l.type + " " + l.subject
+                        + " S=" + l.S + "/" + l.cap + " " + (l.period / 20) + "s"
+                        + (l.on ? " on" : " off") + (l.reseed ? " reseed" : "")
+                        + " " + (l.progress * 100 / Math.max(1, l.period)) + "%"
+                        + (mobLine ? (" 产物" + l.tpl.mobProdIds.length + "种 可取" + l.captives.size() + "只")
+                                   : " 库存=" + (st == null ? "?"
+                                       : (st.count(stockUid) == wheelchair.value.StorageData.INF ? "\u221e" : String.valueOf(st.count(stockUid)))))
+                        + (l.error != null ? (" ERR: " + l.error) : ""));
+            }
+            return;
+        }
+
+        if (op.equals("probe")) {
+            if (args.length < 3) {
+                say(p, "usage: facility probe <uid|entityName> [crop|tree|flower|fruit|mob]");
+                return;
+            }
+            String uid = args[2];
+            String type = args.length > 3 ? args[3] : "crop";
+            if ("mob".equals(type)) {
+                wheelchair.value.FacilityLine.Template tpl = new wheelchair.value.FacilityLine.Template();
+                long t0 = System.currentTimeMillis();
+                String err = wheelchair.facility.FacilitySampler.resolveMob(uid, tpl, -1);
+                long ms = System.currentTimeMillis() - t0;
+                say(p, "probe mob " + uid + " " + ms + "ms");
+                if (err != null) { say(p, "ERR: " + err); return; }
+                say(p, wheelchair.facility.FacilitySampler.describe(tpl));
+                return;
+            }
+            ItemStack subject = facilitySubject(world, uid);
+            if (subject == null) {
+                say(p, "no item for uid: " + uid + " (store it first or use modid:name@meta)");
+                return;
+            }
+            wheelchair.value.FacilityLine.Template tpl = new wheelchair.value.FacilityLine.Template();
+            long t0 = System.currentTimeMillis();
+            String err = wheelchair.facility.FacilitySampler.resolve(subject, type, tpl);
+            long ms = System.currentTimeMillis() - t0;
+            say(p, "probe " + type + " " + uid + " " + ms + "ms");
+            if (err != null) { say(p, "ERR: " + err); return; }
+            say(p, wheelchair.facility.FacilitySampler.describe(tpl));
+            return;
+        }
+
+        if (op.equals("add")) {
+            String type;
+            String uid;
+            if (args.length >= 4) { type = args[2]; uid = args[3]; }
+            else if (args.length == 3) { type = "crop"; uid = args[2]; }
+            else {
+                say(p, "usage: facility add <crop|tree|flower|fruit|mob> <uid|entityName>");
+                return;
+            }
+            if ("mob".equals(type)) {
+                // mob 行 subject = EntityList 注册名（大小写不敏感），同名合并 S+1；命令造的产线无快照（snapshot=null）
+                wheelchair.value.FacilityLine[] row = new wheelchair.value.FacilityLine[1];
+                String err = wheelchair.facility.FacilitySampler.addMobLine(world, uid, -1, null, row);
+                if (err != null) { say(p, "add failed: " + err); return; }
+                say(p, "added/merged #" + (hub.lines.indexOf(row[0]) + 1) + " "
+                        + wheelchair.facility.FacilitySampler.describe(row[0].tpl));
+                return;
+            }
+            ItemStack subject = facilitySubject(world, uid);
+            if (subject == null) {
+                say(p, "no item for uid: " + uid + " (store it first or use modid:name@meta)");
+                return;
+            }
+            wheelchair.value.FacilityLine l = new wheelchair.value.FacilityLine();
+            l.type = type;
+            l.subject = uid;
+            l.form = type.equals("fruit") ? wheelchair.value.FacilityLine.FORM_B
+                    : type.equals("mob") ? wheelchair.value.FacilityLine.FORM_MOB
+                    : wheelchair.value.FacilityLine.FORM_A;
+            l.cap = Math.max(1, WheelchairMod.facilityCap);
+            l.period = Math.max(1, WheelchairMod.facilityPeriodTicks);
+            String err = wheelchair.facility.FacilitySampler.resolve(subject, type, l.tpl);
+            if (err != null) { say(p, "add failed: " + err); return; }
+            hub.lines.add(l);
+            hub.markDirty();
+            say(p, "added #" + hub.lines.size() + " " + wheelchair.facility.FacilitySampler.describe(l.tpl));
+            return;
+        }
+
+        if (op.equals("release")) {
+            // mob-store-design §2：按注册名放出快照个体（默认 1；all=全部）——需玩家做落点锚
+            if (!(p instanceof EntityPlayer)) { say(p, "facility release needs a player"); return; }
+            if (args.length < 3) { say(p, "usage: facility release <entityName> [n|all]"); return; }
+            String want = args[2];
+            int n = 1;
+            if (args.length >= 4 && "all".equalsIgnoreCase(args[3])) n = Integer.MAX_VALUE;
+            else if (args.length >= 4) {
+                try { n = Integer.parseInt(args[3]); }
+                catch (NumberFormatException e) { say(p, "usage: facility release <entityName> [n|all]"); return; }
+            }
+            wheelchair.value.FacilityLine hit = null;
+            for (int i = 0; i < hub.lines.size(); i++) {
+                wheelchair.value.FacilityLine l = hub.lines.get(i);
+                if ("mob".equals(l.type) && l.subject != null && l.subject.equalsIgnoreCase(want)) { hit = l; break; }
+            }
+            if (hit == null) { say(p, "没有圈养的 " + want); return; }
+            int before = hit.captives.size();
+            if (before == 0) {
+                say(p, hit.error != null ? ("不可取出: " + hit.error)
+                        : "不可取出：该行为命令创建的产线（无个体快照）");
+                return;
+            }
+            String relErr = wheelchair.facility.FacilitySampler.releaseMob(world, (EntityPlayer) p, hit, n);
+            if (relErr != null) { say(p, "release failed: " + relErr); return; }
+            say(p, "已放出 " + hit.subject + " ×" + Math.min(before, n)
+                    + (hub.lines.contains(hit) ? "（剩 " + hit.captives.size() + " 只）" : "（该物种已清空，行删除）"));
+            return;
+        }
+
+        wheelchair.value.FacilityLine line = facilityLineAt(hub, p, args);
+        if (line == null) return;
+        int idx = hub.lines.indexOf(line) + 1;
+
+        if (op.equals("remove")) {
+            hub.lines.remove(line);
+            hub.markDirty();
+            say(p, "removed #" + idx);
+            return;
+        }
+        if (op.equals("toggle")) {
+            line.on = !line.on;
+            line.progress = 0;
+            hub.markDirty();
+            say(p, "#" + idx + (line.on ? " on" : " off"));
+            return;
+        }
+        if (op.equals("reseed")) {
+            line.reseed = !line.reseed;
+            hub.markDirty();
+            say(p, "#" + idx + (line.reseed ? " reseed on" : " reseed off"));
+            return;
+        }
+        if (op.equals("harvest")) {
+            int times = 1;
+            try { times = Integer.parseInt(args.length > 3 ? args[3] : "1"); } catch (Exception ignored) {}
+            if (times < 1) times = 1;
+            if (times > 100) times = 100; // clamp: 防命令级连点卡 tick
+            for (int i = 0; i < times; i++) wheelchair.server.FacilityTick.harvest(world, hub, line);
+            say(p, "#" + idx + " harvested x" + times
+                    + " S=" + line.S + "/" + line.cap
+                    + (line.error != null ? (" ERR: " + line.error) : ""));
+            return;
+        }
+        say(p, "usage: facility <list|probe|add|remove|toggle|reseed|harvest> ... (add mob <EntityList名>，如 cow/Zombie)");
+    }
+
+    /** 聊天 + 日志双写：dev 实测靠服务端日志读回结果 */
+    private static void say(net.minecraft.command.ICommandSender p, String msg) {
+        p.addChatMessage(new ChatComponentText(msg));
+        cpw.mods.fml.common.FMLLog.info("[wheelchair] facility: %s", msg);
+    }
+
+    private static ItemStack facilitySubject(net.minecraft.world.World world, String uid) {
+        return StorageData.get(world).protoStack(uid);
+    }
+
+    private static wheelchair.value.FacilityLine facilityLineAt(
+            wheelchair.value.FacilityHub hub, net.minecraft.command.ICommandSender p, String[] args) {
+        if (args.length < 3) {
+            p.addChatMessage(new ChatComponentText("usage: facility <remove|toggle|reseed|harvest> <index> (via facility list)"));
+            return null;
+        }
+        int i;
+        try { i = Integer.parseInt(args[2]) - 1; } catch (Exception e) { i = -1; }
+        if (i < 0 || i >= hub.lines.size()) {
+            p.addChatMessage(new ChatComponentText("bad index: " + args[2]));
+            return null;
+        }
+        return hub.lines.get(i);
     }
 
     /** "~" = player coord (+ offset), else absolute — dev-aid coordinate parsing */
@@ -339,6 +590,32 @@ public class CommandWheelchair extends CommandBase {
                 w.spawnEntityInWorld(drop);
             }
             sender.addChatMessage(new ChatComponentText("gave bot " + n + "x " + a1));
+        } else if (op.equals("store")) {
+            // verification hook: deposit bot's held stack through the REAL deposit
+            // path (runs the INF rules) — console-visible echo
+            ItemStack held = bot.inventory.getCurrentItem();
+            if (held == null) { sender.addChatMessage(new ChatComponentText("bot holds nothing")); }
+            else {
+                String uid = StorageData.uidOf(held);
+                int n = held.stackSize;
+                String err = StorageData.get(w).deposit(held);
+                if (err != null) sender.addChatMessage(new ChatComponentText("ERR " + err));
+                else {
+                    bot.inventory.setInventorySlotContents(bot.inventory.currentItem, null);
+                    sender.addChatMessage(new ChatComponentText("bot stored " + n + "x -> " + uid
+                            + " total " + StorageData.get(w).count(uid)));
+                }
+            }
+        } else if (op.equals("take")) {
+            // verification hook: withdraw through the REAL withdraw path (INF
+            // must not drain). a1 = "modid:name", a2 = amount
+            ItemStack probe = facilitySubject(w, a1 + "@0");
+            if (probe == null) { sender.addChatMessage(new ChatComponentText("no item: " + a1)); return; }
+            String uid = StorageData.uidOf(probe);
+            StorageData st = StorageData.get(w);
+            long got = st.withdraw(uid, Long.parseLong(a2));
+            sender.addChatMessage(new ChatComponentText("bot took " + got + "x " + uid
+                    + " left " + (st.count(uid) == StorageData.INF ? "\u221e" : String.valueOf(st.count(uid)))));
         } else if (op.equals("clear")) {
             for (int i = 0; i < bot.inventory.mainInventory.length; i++) bot.inventory.mainInventory[i] = null;
             sender.addChatMessage(new ChatComponentText("bot inventory cleared"));

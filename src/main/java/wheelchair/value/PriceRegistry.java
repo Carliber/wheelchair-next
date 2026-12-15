@@ -55,8 +55,11 @@ public class PriceRegistry {
         String n = null;
         try { n = (String) Item.itemRegistry.getNameForObject(i); } catch (Throwable ignored) {}
         if (n == null) {
-            GameRegistry.UniqueIdentifier u = GameRegistry.findUniqueIdentifierFor(i);
-            n = u == null ? null : u.modId + ":" + u.name;
+            try {
+                GameRegistry.UniqueIdentifier u = GameRegistry.findUniqueIdentifierFor(i);
+                n = u == null ? null : u.modId + ":" + u.name;
+            } catch (Throwable ignored) {
+            }
         }
         return n == null ? String.valueOf(System.identityHashCode(i)) : n;
     }
@@ -106,8 +109,14 @@ public class PriceRegistry {
         }
 
         // ---- 3. IC2 machine maps (optional, reflection-tolerant) ----
-        try { ic2Edges(); } catch (Throwable ignored) {}
-        try { ShopEdgeProvider.apply(); } catch (Throwable ignored) {}
+        try { ic2Edges(); } catch (Throwable t) {
+            cpw.mods.fml.common.FMLLog.warning("[wheelchair] IC2 price edges skipped: %s",
+                    new Object[]{String.valueOf(t)});
+        }
+        try { ShopEdgeProvider.apply(); } catch (Throwable t) {
+            cpw.mods.fml.common.FMLLog.warning("[wheelchair] shop price edges skipped: %s",
+                    new Object[]{String.valueOf(t)});
+        }
         
 
         // another pass so machine edges settle
@@ -205,12 +214,10 @@ public class PriceRegistry {
         for (DeconRecipe d : l) {
             if (d.result.getItem() == out.getItem()
                     && (d.result.getItemDamage() == out.getItemDamage() || out.isItemStackDamageable())) {
-                long cand = 0; boolean ok = true;
+                boolean ok = true;
                 for (ItemStack ing : d.ingredients) {
                     if (ing == null) continue;
-                    Long p = prices.get(key(ing.getItem()));
-                    if (p == null) { ok = false; break; }
-                    cand += p.longValue() * ing.stackSize;
+                    if (prices.get(key(ing.getItem())) == null) { ok = false; break; }
                 }
                 if (ok) return d;
             }
@@ -237,7 +244,10 @@ public class PriceRegistry {
                 long cand = pin.longValue() / Math.max(1, out.stackSize);
                 if (cand > 0) { prices.put(ok2, cand); changed = true; }
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            cpw.mods.fml.common.FMLLog.warning("[wheelchair] furnace price pass failed: %s",
+                    new Object[]{String.valueOf(t)});
+        }
         return changed;
     }
 
