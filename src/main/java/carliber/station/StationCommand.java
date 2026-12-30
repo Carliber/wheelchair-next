@@ -49,6 +49,11 @@ public final class StationCommand {
                 msg(p, "unknown station: " + args[2] + " (see station list)");
                 return;
             }
+            // mod 缺席时该站既无配方也解析不到控制器方块 → 不报错也不白送解锁
+            if (!available(s)) {
+                msg(p, "station " + s.id + " is not available in this environment (mod not loaded)");
+                return;
+            }
             msg(p, hub.unlock(st, s));
             return;
         }
@@ -100,11 +105,22 @@ public final class StationCommand {
 
     private static final int PER_PAGE = 20;
 
-    /** 全部站 = 静态登记 ALL ∪ StationIndex 里出现的 system（Mek/MMM 通用机器名运行时生成，121+19 个列不完）。 */
+    /** 站在本环境是否可用：有配方 **或** 控制器方块能解析（装了 mod 但方块名未对上也保留，走免成本）。
+     *  两者都无 = mod 未加载 → 列表不展示、unlock 拒绝，不报错也不白送解锁。 */
+    private static boolean available(Station s) {
+        if (!StationIndex.recipesFor(s.system).isEmpty()) return true;
+        return s.controller() != null;
+    }
+
+    /** 全部站 = 静态登记 ALL ∪ StationIndex 里出现的 system（Mek/MMM 通用机器名运行时生成，121+19 个列不完），
+     *  只列本环境可用的（mod 未加载的站静默隐藏）。 */
     private static void list(EntityPlayerMP p, StationHub hub, int page) {
         Map<String, List<Recipe>> m = StationIndex.bySystem();
         List<Station> all = new ArrayList<Station>();
-        for (int i = 0; i < Station.ALL.size(); i++) all.add(Station.ALL.get(i));
+        for (int i = 0; i < Station.ALL.size(); i++) {
+            Station s = Station.ALL.get(i);
+            if (available(s)) all.add(s);
+        }
         for (String system : m.keySet()) {
             boolean known = false;
             for (int i = 0; i < Station.ALL.size(); i++) {
@@ -130,8 +146,8 @@ public final class StationCommand {
     }
 
     private static void info(EntityPlayerMP p, StorageData st, StationHub hub, Station s, List<Recipe> rs) {
-        if (s.isDynamic() && rs.isEmpty()) {
-            msg(p, "unknown station: " + s.id + " (no recipe; see station list)");
+        if (!available(s)) {
+            msg(p, "station " + s.id + " is not available in this environment (mod not loaded)");
             return;
         }
         ItemStack c = s.controller();

@@ -45,12 +45,30 @@ public final class Station {
                 new String[]{"tile.BlockTileEntityLaputaMain", "BlockTileEntityLaputaMain"}, false));
         l.add(new Station("mmm_ancient", "MMM 渊界终焉", "渊界终焉核心",
                 new String[]{"tile.BlockTileEntityAncientEmpireCore", "BlockTileEntityAncientEmpireCore"}, false));
+        l.add(new Station("mmm_laputa", "MMM 苍穹制作", "苍穹物品制作台",
+                new String[]{"tile.BlockTileEntityLaputaMain", "BlockTileEntityLaputaMain"}, false));
         l.add(new Station("mmm_darkmagic", "MMM 暗魔法合成", "暗魔法合成台",
                 new String[]{"tile.BlockTileEntityDarkMain", "BlockTileEntityDarkMain"}, false));
         l.add(new Station("mmm_stonecutter", "MMM 石切机", "石材切割机",
                 new String[]{"tile.Stonecutter", "Stonecutter"}, false));
         l.add(new Station("mmm_pot", "MMM 烹饪锅", "烹饪锅",
                 new String[]{"tile.MagicPot", "tile.MagicPot1", "tile.MagicPot2", "MagicPot"}, false));
+        // MMM `List<ItemStack[]>` 表（各 NEI 处理器 javap 实证；方块名来自 mod lang）
+        l.add(new Station("mmm_spinning", "MMM 纺车", "纺车", new String[]{"tile.BlockSpinningWheel"}, false));
+        l.add(new Station("mmm_sewing", "MMM 织布机", "织布机", new String[]{"tile.BlockSpinningWheel"}, false));
+        l.add(new Station("mmm_cookingtable", "MMM 烹饪台", "烹饪台",
+                new String[]{"tile.BlockTileEntityCookingTable"}, false));
+        l.add(new Station("mmm_injection", "MMM 魔力灌注", "魔力灌注核心",
+                new String[]{"tile.BLOCKManaMetalInjection"}, false));
+        // 法杖融合 / 魔法升级共用方块 `BlockMagicUpdates`（lang: tile.BlockMagicUpdates.name=法杖融合台）
+        l.add(new Station("mmm_wand", "MMM 法杖融合", "法杖融合台", new String[]{"tile.BlockMagicUpdates"}, false));
+        l.add(new Station("mmm_magicupdate", "MMM 魔法升级", "法杖融合台（升级）",
+                new String[]{"tile.BlockMagicUpdates"}, false));
+        // 酒桶三档（lang 实证）；产物 = ItemWine_brewing @ WineType.ordinal()
+        l.add(new Station("mmm_wine", "MMM 酿酒桶", "酿酒桶",
+                new String[]{"tile.BlockWineBarrel_0", "tile.BlockWineBarrel_1", "tile.BlockWineBarrel_2"}, false));
+        // 铸造（铁砧/熔炉/磨石/焊接多台）：方块待核 -> 空 blocks = 动态站
+        l.add(new Station("mmm_casting", "MMM 铸造", "铸造台", new String[0], false));
         // 共用 Block + meta 的机器（TE/IC2/Mek/TC）与多子类型方块（Botania 纯雏菊）暂不登记
         // -> 它们是动态站（免成本 + 明示），meta 精确映射归下一批。
         // 以下名字来自各 mod 的 lang key（去 .name），find() 走宽松归一 + 后缀匹配。

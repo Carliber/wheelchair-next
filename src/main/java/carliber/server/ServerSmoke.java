@@ -417,6 +417,13 @@ public final class ServerSmoke {
                 wbn > 0 && allEdges >= wbn && stations >= 18
                         && shub != null && shub.isUnlocked("熔炉") && after16 == before16 - expectCost);
 
+        // [17] 无 mod 依赖：mod 缺席的站既不能解锁也不报错（用户口径 2026-12-30）
+        boolean lockedBefore = shub != null && shub.isUnlocked("MMM 暗能律令");
+        cmd.processCommand(p, new String[]{"station", "unlock", "mmm_darkitem"});
+        boolean lockedAfter = shub != null && shub.isUnlocked("MMM 暗能律令");
+        check("station: mod-absent station is not unlockable and stays silent (before=" + lockedBefore
+                        + " after=" + lockedAfter + ")", lockedBefore == lockedAfter && mmmDark == 0);
+
         adapterChecks();
     }
 
@@ -504,6 +511,16 @@ public final class ServerSmoke {
                 check("MMM NPC 商店目录: " + n + " item(s), lowest e.g. " + e.uid + " @" + e.price, e.price > 0);
             }
         } catch (Throwable t) { absent("MMM NPC 商店目录", t); }
+        // Advanced Botany: AdvancedBotanyAPI.advancedPlateRecipes: List<RecipeAdvancedPlate>(getOutput)
+        try {
+            Object l = Class.forName("ab.api.AdvancedBotanyAPI").getField("advancedPlateRecipes").get(null);
+            checkAdapter("Advanced Botany 高级符文板 adapter", outputOf(firstEntry(l)), "Advanced Botany ");
+        } catch (Throwable t) { absent("Advanced Botany 高级符文板 adapter", t); }
+        // WitchingGadgets: SpinningRecipe.recipeList: List<SpinningRecipe>(getOutput)
+        try {
+            Object l = Class.forName("witchinggadgets.common.util.recipe.SpinningRecipe").getField("recipeList").get(null);
+            checkAdapter("WitchingGadgets 纺车 adapter", outputOf(firstEntry(l)), "WitchingGadgets ");
+        } catch (Throwable t) { absent("WitchingGadgets 纺车 adapter", t); }
         // Mek: RecipeHandler$Recipe.values()[i].get(): HashMap -> MachineRecipe.recipeOutput(ItemStackOutput).output (first non-empty enum)
         try {
             Class<?> en = Class.forName("mekanism.common.recipe.RecipeHandler$Recipe");
