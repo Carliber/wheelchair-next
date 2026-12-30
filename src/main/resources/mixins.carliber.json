@@ -1,0 +1,27 @@
+{
+  "required": true,
+  "minVersion": "0.4.10",
+  "package": "carliber.mixin",
+  "plugin": "carliber.mixin.CarliberMixinPlugin",
+  "refmap": "mixins.carliber.refmap.json",
+  "target": "1.7.10",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "MixinPacketBuffer",
+    "MixinItemStack",
+    "MixinInventoryPlayer",
+    "MixinInventoryBasic",
+    "MixinNetHandlerPlayServer",
+    "MixinContainer",
+    "MixinCommandGive",
+    "MixinTileEntityFurnace",
+    "MixinTileEntityChest",
+    "MixinTileEntityDispenser",
+    "MixinTileEntityHopper",
+    "MixinTileEntityBrewingStand",
+    "MixinEntityMinecartContainer",
+    "MixinInventoryLargeChest",
+    "MixinInventoryCrafting",
+    "MixinInventoryCraftResult"
+  ]
+}

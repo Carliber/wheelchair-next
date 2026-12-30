@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>反合成页 + 主屏撤拆解岛 · 3 方案 (v2, sim.js 框架)</title>
+<link rel="stylesheet" href="../pages/common.css">
+<style>
+body { width:auto; min-width:0; }
+h1 { font-size:16px; color:#e0e0e0; margin:12px 18px 2px; }
+.sub { font-size:12px; color:#888; margin:0 18px 10px; line-height:1.6; }
+h2 { font-size:13px; color:#4fd8c8; margin:18px 18px 4px; }
+.vd { font-size:12px; color:#9a9a9a; margin:0 18px 6px; line-height:1.6; max-width:960px; }
+.scr2 { position:relative; margin:4px 18px 8px; background:#1a1a1a; border:1px solid #555; }
+.cap2 { font-size:11px; color:#666; margin:0 18px 14px; line-height:1.6; }
+</style>
+</head>
+<body>
+<h1>反合成页 + 主屏撤拆解岛 · 3 方案</h1>
+<div class="sub">画布 480×270 (=1920×1080 自动档) · 1 GUI px = 2 CSS px · 控件=sim.js/common.css 原版语言 · 点击行卡/tab 可切换选中</div>
+
+<h2>共识 · 主屏变体 (非方案变量): 撤拆解岛</h2>
+<div class="vd">拆解从存储页解耦 (v30 右下拆解面板撤掉) → 底行成组 [合成 | 背包] 居中; 网格不变。合成终端常驻=现状保持。</div>
+<div class="scr2" id="scr0"></div>
+<div class="cap2" id="cap0"></div>
+
+<h2>方案 A · 来源行卡式 (listBody 同构, 与能源/加速页语言一致)</h2>
+<div class="vd">查询行 (产物槽+从存储选/搜索) → <b>来源=行卡列表</b> (一行一来源: 状态点+产物←原料摘要+反查/执行钮, 16 节距) → 底执行行 (核对+Shift 全拆)。</div>
+<div class="scr2" id="scrA"></div>
+<div class="cap2" id="capA"></div>
+
+<h2>方案 B · 配方卡式 (来源横排 tab + 原料网格, AE2 查看配方形)</h2>
+<div class="vd">查询行 → <b>来源=横排 tab 钮</b> (选中平灰) → 主区左侧配方卡 (原料网格+反向箭头+产物), 右侧原料核对列表 → 执行行。</div>
+<div class="scr2" id="scrB"></div>
+<div class="cap2" id="capB"></div>
+
+<h2>方案 C · 网格+侧栏式 (存储页同构, 反查是网格的附属面板)</h2>
+<div class="vd">左=存储网格原样 (搜索+9 列网格+滚动条), <b>右 118 侧栏</b>=选中物品的来源列表 (22 高行卡)+核对+执行。反查入口最短 (点网格物品即出), 但侧栏一行放不下完整原料摘要。</div>
+<div class="scr2" id="scrC"></div>
+<div class="cap2" id="capC"></div>
+
+<script src="../pages/sim.js"></script>
+<script>
+// ============ 公共: 反合成示例数据 (产物=钻石, 来源=RecipeIndex 反查) ============
+var IT = { dia:'#4aedd9', blk:'#35c9b8', stick:'#8a6a3a', ore:'#7a8a9a', dust:'#9ad8c8', ore2:'#6a7a8a' };
+var SRC = [
+  { src:'工作台',   need:[['钻石块',IT.blk,1]], out:9,  ok:true  },
+  { src:'熔炉',     need:[['钻石矿',IT.ore,1]], out:1,  ok:true  },
+  { src:'TE 沉浸炉', need:[['钻石矿石',IT.ore2,1],['熔砂',IT.dust,1]], out:2, ok:true },
+  { src:'IC2 打粉机', need:[['钻石矿石',IT.ore2,2]], out:4, ok:false },
+];
+var CUR_PAGE=['dismantle','反合成'];
+// 页面切换器副本 (反合成页定稿后才把 dismantle 写进 sim.js MAIN; 此处不动共享框架)
+function navPager2(x0,winW){
+  var pages=MAIN.concat(PIN), prev=pages[pages.length-1], next=pages[0];
+  return btn(x0+Math.floor((winW-62)/2),LO.TAB_Y,12,LO.TAB_H,'‹','','')+
+         btn(x0+Math.floor((winW-62)/2)+14,LO.TAB_Y,34,LO.TAB_H,CUR_PAGE[1],'sel','')+
+         btn(x0+Math.floor((winW-62)/2)+50,LO.TAB_Y,12,LO.TAB_H,'›','');
+}
+function L0(){ return layout(1920,1080,'grid'); }
+function shell(id,inner){
+  var L=L0(); L.rows=7;
+  document.documentElement.style.setProperty('--z',P.z);
+  var el=document.getElementById(id);
+  el.style.width=px(L.cw)+'px'; el.style.height=px(L.ch)+'px';
+  el.innerHTML='<div class="t" style="'+abs(3,2)+'color:#666">画布 '+L.cw+'×'+L.ch+' (1920×1080 自动档)</div>'+inner(L);
+}
+// ============ 主屏变体: 撤拆解岛, 底行 [合成|背包] 成组居中 ============
+shell('scr0', function(L){
+  var h=navPager2(L.x,L.winW);
+  var gx=L.x, gy=L.y+18, cols=Math.max(9,Math.min(LO.COLS_MAX,Math.floor((L.winW-22)/18)));
+  var gw=cols*18+22, gh=7*18+20;
+  h+=canvasPanel(gx,gy,gw,gh,'');
+  h+='<input class="txt" style="'+abs(gx+7,gy+4,120,12)+'line-height:'+px(10)+'px" placeholder="搜索…">';
+  h+=btn(gx+132,gy+4,26,12,'名称') + btn(gx+160,gy+4,26,12,'数量↓') + btn(gx+188,gy+4,44,12,'筛选:全部');
+  h+=slots(gx+7,gy+18,cols*7,cols);
+  h+=vbar(gx+gw-12,gy+17,7*18+2,0.3);
+  var cy=gy+gh+4, group=118+4+174, gx0=L.x+Math.floor((L.winW-group)/2);
+  h+=canvasPanel(gx0,cy,118,94,'合成');
+  h+=slots(gx0+7,cy+17,9,3)+arrow(gx0+63,cy+36)+slot(gx0+91,cy+36);
+  h+=btn(gx0+7,cy+77,12,10,'‹')+btn(gx0+99,cy+77,12,10,'›')+txt(gx0+19,cy+78,'配方 1/2','width:'+px(80)+'px;text-align:center;color:#555555');
+  h+=canvasPanel(gx0+122,cy,174,LO.INV_H,'');
+  h+=slots(gx0+122+Math.floor((174-162)/2)+1,cy+8,27)+slots(gx0+122+Math.floor((174-162)/2)+1,cy+66,9);
+  return h;
+});
+document.getElementById('cap0').textContent='撤拆解岛 → 底行 [合成|背包] 成组居中 (组宽 118+4+174=296); 网格/工具行/背包零改动。';
+
+// ============ 方案 A: 来源行卡式 ============
+var selA=0;
+function renderA(){
+  var L=L0();
+  var h=navPager2(L.x,L.winW);
+  var px0=L.x, py0=L.y+18, pw=L.winW, ph=152;
+  h+=canvasPanel(px0,py0,pw,ph,'反合成');
+  // 查询行: 产物槽 + 名称 + 从存储选 + 搜索
+  h+=slot(px0+7,py0+20)+div(px0+7,py0+20,16,16,'','background:'+IT.dia+';border:'+px(1)+'px solid #555');
+  h+=txt(px0+30,py0+23,'钻石','font-weight:normal') + txt(px0+54,py0+23,'×1');
+  h+=btn(px0+92,py0+19,56,12,'从存储选');
+  h+='<input class="txt" style="'+abs(px0+152,py0+19,250,12)+'line-height:'+px(10)+'px" placeholder="或搜产物名…">';
+  h+=div(px0+7,py0+34,pw-16,1,'','background:#999');
+  // 来源行卡列表
+  var y0=py0+38, i;
+  _rw=pw-23;
+  for(i=0;i<SRC.length;i++){
+    var s=SRC[i], sel=(i===selA);
+    var need=s.need.map(function(n){return n[0]+'×'+n[2];}).join(' + ');
+    var l1='<span class="'+(sel?'':'dim')+'">'+s.src+'</span>  '+need+' → 钻石×'+s.out;
+    h+='<div style="'+abs(px0+7,y0+i*16,_rw,14)+'" onclick="selA='+i+';renderA()" >'+
+       '<div class="row" style="'+abs(0,0,_rw,14)+'cursor:pointer">'+
+       div(2,3,8,8,'','background:'+(s.ok?'#2ecc71':'#d64541')+';border:'+px(1)+'px solid #030303')+
+       '<div class="l1" style="'+abs(13,3,_rw-120)+'">'+l1+'</div>'+
+       (sel?btn(_rw-52,1,24,12,'反查','sel'):btn(_rw-52,1,24,12,'反查'))+
+       (sel?btn(_rw-26,1,24,12,'执行','sel'):btn(_rw-26,1,24,12,'执行'))+
+       '</div></div>';
+  }
+  // 底执行行: 核对 + 全拆
+  var ey=py0+ph-24, s=SRC[selA];
+  var have=s.ok, txtN=s.need.map(function(n){ return n[0]+'×'+n[2]+(n[0]==='钻石矿石'?' <span class="hot">缺</span>':''); }).join(' , ');
+  h+=txt(px0+9,ey+2,'选中 '+s.src+': '+txtN,'width:'+px(pw-160)+'px');
+  h+=btn(px0+pw-140,ey,64,14,'反合成 1 件');
+  h+=btn(px0+pw-70,ey,64,14,'Shift 全拆');
+  // 背包底锚
+  var iy=py0+ph+4;
+  h+=canvasPanel(L.x+Math.floor((L.winW-174)/2),iy,174,LO.INV_H,'');
+  h+=slots(L.x+Math.floor((L.winW-174)/2)+Math.floor((174-162)/2)+1,iy+8,27)+slots(L.x+Math.floor((L.winW-174)/2)+Math.floor((174-162)/2)+1,iy+66,9);
+  return h;
+}
+shell('scrA', function(L){ return renderA(); });
+document.getElementById('capA').textContent='来源行卡 16 节距 = 能源/加速页同语言; 状态点 绿=料齐可执行 / 红=缺料; 选中行反白 (反查/执行亮)。点击行切换。';
+
+// ============ 方案 B: 来源 tab + 配方卡 ============
+var selB=1;
+function renderB(){
+  var L=L0();
+  var h=navPager2(L.x,L.winW);
+  var px0=L.x, py0=L.y+18, pw=L.winW, ph=152;
+  h+=canvasPanel(px0,py0,pw,ph,'反合成');
+  h+=slot(px0+7,py0+20)+div(px0+7,py0+20,16,16,'','background:'+IT.dia+';border:'+px(1)+'px solid #555');
+  h+=txt(px0+30,py0+23,'钻石')+txt(px0+54,py0+23,'×1');
+  h+='<input class="txt" style="'+abs(px0+92,py0+19,210,12)+'line-height:'+px(10)+'px" placeholder="或搜产物名…">';
+  h+=div(px0+7,py0+34,pw-16,1,'','background:#999');
+  // 来源 tab 横排
+  var x0=px0+7, i;
+  for(i=0;i<SRC.length;i++){
+    var w=SRC[i].src.length>3?58:44;
+    h+=btn(x0,py0+40,w,14,SRC[i].src,(i===selB?'sel':''),(i===selB?'':'selB='+i+';renderB()'));
+    x0+=w+2;
+  }
+  h+=txt(x0+6,py0+43,'<span class="dim">来源 '+SRC.length+' 个</span>');
+  // 主区: 左配方卡 (原料格 → 反向箭头 → 产物格), 右核对列
+  var my=py0+58, s=SRC[selB];
+  h+=canvasPanel(px0+7,my,150,60,'');
+  var gx0=px0+15, gy0=my+16;
+  for(i=0;i<s.need.length && i<6;i++) h+=cell(gx0+(i%3)*18,gy0+Math.floor(i/3)*18,s.need[i][1],'×'+s.need[i][2],s.need[i][0]);
+  h+=arrow(px0+75,my+24);
+  h+=cell(px0+107,my+24,IT.dia,'×'+s.out,'钻石');
+  // 右核对列表
+  var cx0=px0+165;
+  h+=txt(cx0,my+2,'原料核对 ('+s.src+'):');
+  for(i=0;i<s.need.length;i++){
+    var lack=(s.need[i][0]==='钻石矿石'&&s.src==='IC2 打粉机');
+    h+=txt(cx0,my+16+i*12,'<span class="'+(lack?'hot':'g')+'">● '+s.need[i][0]+' ×'+s.need[i][2]+'</span> <span class="dim">库存 '+(lack?'0':'1.2K')+'</span>','width:'+px(180)+'px');
+  }
+  if(s.src==='熔炉'||s.src==='TE 沉浸炉') h+=txt(cx0,my+14+s.need.length*12,'<span class="dim">燃料扣: 200 毫转/件</span>');
+  // 底执行行
+  var ey=py0+ph-24;
+  h+=txt(px0+9,ey+2,'反合成 = 交出 1 件产物, 原料返还存储','width:'+px(280)+'px');
+  h+=btn(px0+pw-140,ey,64,14,'反合成 1 件');
+  h+=btn(px0+pw-70,ey,64,14,'Shift 全拆');
+  // 背包
+  var iy=py0+ph+4;
+  h+=canvasPanel(L.x+Math.floor((L.winW-174)/2),iy,174,LO.INV_H,'');
+  h+=slots(L.x+Math.floor((L.winW-174)/2)+Math.floor((174-162)/2)+1,iy+8,27)+slots(L.x+Math.floor((L.winW-174)/2)+Math.floor((174-162)/2)+1,iy+66,9);
+  return h;
+}
+shell('scrB', function(L){ return renderB(); });
+document.getElementById('capB').textContent='来源=横排 tab (平灰选中), 主区=配方卡 (原料→产物, 熔炉箭头反向用) + 核对列。来源一屏全见, 配方细节大 (cell 物品格)。';
+
+// ============ 方案 C: 网格 + 右侧栏 ============
+var selC=0;
+function renderC(){
+  var L=L0();
+  var h=navPager2(L.x,L.winW);
+  var gx=L.x, gy=L.y+18, cols=Math.max(9,Math.min(15,Math.floor((L.winW-144)/18)));
+  var gw=cols*18+22, gh=7*18+20;
+  // 左: 网格面板 (存储同构)
+  h+=canvasPanel(gx,gy,gw,gh,'');
+  h+='<input class="txt" style="'+abs(gx+7,gy+4,100,12)+'line-height:'+px(10)+'px" placeholder="搜索…">';
+  h+=btn(gx+110,gy+4,26,12,'数量↓');
+  var cells=[[IT.dia,'1.2K','钻石',null],[IT.blk,'64','钻石块',null],[IT.ore2,'0','钻石矿石',null],[IT.dust,'256','钻石粉',null]];
+  var cx0=gx+7, cy0=gy+18, i;
+  for(i=0;i<cols*7;i++){
+    var c=cells[i%cells.length];
+    h+=cell(cx0+(i%cols)*18,cy0+Math.floor(i/cols)*18,c[0],c[1],c[2],null);
+  }
+  h+=vbar(gx+gw-12,cy0-1,7*18+2,0.3);
+  // 右侧栏: 选中物品来源 (内部坐标 = 侧栏原点 + 相对)
+  var sx=gx+gw+4, sw=L.winW-(sx-L.x);
+  h+=canvasPanel(sx,gy,sw,gh,'钻石 · 来源');
+  for(i=0;i<SRC.length;i++){
+    var sel=(i===selC);
+    h+='<div style="'+abs(sx+4,gy+20+i*16,sw-8,14)+'" onclick="selC='+i+';renderC()">'+
+       '<div class="row" style="'+abs(0,0,sw-8,14)+'cursor:pointer">'+
+       div(2,3,8,8,'','background:'+(SRC[i].ok?'#2ecc71':'#d64541')+';border:'+px(1)+'px solid #030303')+
+       '<div class="l1" style="'+abs(13,3,sw-24)+'">'+(sel?'':'<span class="dim">')+SRC[i].src+(sel?'':'</span>')+' ×'+SRC[i].out+'</div>'+
+       '</div></div>';
+  }
+  var sy2=gy+20+SRC.length*16+2;
+  h+=div(sx+4,sy2,sw-8,1,'','background:#999');
+  var s=SRC[selC];
+  var needtxt=s.need.map(function(n){return n[0]+'×'+n[2];}).join(' + ');
+  h+=txt(sx+4,sy2+4,needtxt,'width:'+px(sw-12)+'px');
+  h+=txt(sx+4,sy2+14,'<span class="'+(s.ok?'g':'hot')+'">'+(s.ok?'料齐 — 可执行':'缺料 — 库存 0')+'</span>');
+  h+=btn(sx+4,sy2+26,sw-8,14,'反合成 1 件');
+  h+=btn(sx+4,sy2+42,sw-8,14,'Shift 全拆');
+  // 底行: 背包
+  var by=gy+gh+4;
+  h+=canvasPanel(gx+Math.floor((gw-176)/2),by,176,LO.INV_H,'');
+  h+=slots(gx+Math.floor((gw-176)/2)+Math.floor((176-162)/2)+1,by+8,27)+slots(gx+Math.floor((gw-176)/2)+Math.floor((176-162)/2)+1,by+66,9);
+  return h;
+}
+shell('scrC', function(L){ return renderC(); });
+document.getElementById('capC').textContent='反合成不是独立页, 而是存储页的姊妹布局 (窄画布双列兜底的右列换成来源侧栏); 点网格物品=选中, 右栏核对+执行。入口最短, 但一个侧栏只够一个产物的来源。';
+</script>
+</body>
+</html>

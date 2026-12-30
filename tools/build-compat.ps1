@@ -1,4 +1,4 @@
-# Rebuild libs/wheelchair-compat.jar from src/compat/java (ported InfiniStack, MIT).
+# Rebuild libs/carliber-compat.jar from src/compat/java (ported InfiniStack, MIT).
 # Files whose imports are still missing from compat-libs are EXCLUDED (recorded in
 # ref/compat-fail-list.txt) — drop the missing jars into compat-libs/ and rerun.
 $ErrorActionPreference = 'Continue'
@@ -60,6 +60,6 @@ if (-not (TryCompile $active)) {
 $excluded = $excluded | Select-Object -Unique
 $excluded | ForEach-Object { $_.Replace("$root\", '') } | Set-Content "$root\ref\compat-fail-list.txt"
 Push-Location $out
-& jar cf "$root\libs\wheelchair-compat.jar" .
+& jar cf "$root\libs\carliber-compat.jar" .
 Pop-Location
 Write-Host ("OK: {0} compiled, {1} excluded (ref/compat-fail-list.txt)" -f $active.Count, $excluded.Count)

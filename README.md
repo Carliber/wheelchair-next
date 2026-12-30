@@ -1,4 +1,4 @@
-# WheelchairMod（轮椅Mod）
+# CarliberMod — carliber的跳过人生 mod
 
 Minecraft **1.7.10**（Forge 10.13.4.1614）作弊/便利向模组。核心是一套网络式存储终端，围绕它做了合成/拆解、附魔、能源、加速、大堆叠与多功能手杖。
 
@@ -62,16 +62,16 @@ gradlew.bat build      # Windows
 ```
 
 - 需要 **JDK 8**
-- `libs/` 内置 TinyPinyin（embed 进 jar）、UniMixins（dev 类路径）、`wheelchair-compat.jar`（兼容层预编译产物）
+- `libs/` 内置 TinyPinyin（embed 进 jar）、UniMixins（dev 类路径）、`carliber-compat.jar`（兼容层预编译产物）
 - 改动兼容层源码（`src/compat/java/`）后：`node tools/build-compat.js` 重编译 → `node tools/gen-compat-config.js` 重生成注册表
 - 缺编译依赖的兼容 mixin 记录在 `ref/compat-fail-list.txt`（对应 mod jar 放入 `compat-libs/` 重跑脚本即自动编入）
-- 产物：`build/libs/WheelchairMod-<version>.jar`
+- 产物：`build/libs/CarliberMod-<version>.jar`
 - 开发调试：`./gradlew runClient`（运行目录为 `eclipse/`）
 
 ## 开发说明
 
 - 主源码 `-source 1.6`，兼容层独立 javac 1.8 编译（`tools/build-compat.js`）
 - vanilla mixin：网络 VarInt、NBT Count int、各类库存上限、容器算术防护；`build.gradle` 的 refMapPatches 手工补 `@Overwrite`/`@ModifyConstant` 成员的 SRG 映射（production 教训）
-- 调试桥（可选）：`eclipse/config/wheelchair_debug.enable` 开启后 HTTP `127.0.0.1:8123` 提供 /state /screenshot /chat 等端点，配合 `/wheelchair bot` 子命令可自动化测试容器操作
+- 调试桥（可选）：`eclipse/config/carliber_debug.enable` 开启后 HTTP `127.0.0.1:8123` 提供 /state /screenshot /chat 等端点，配合 `/carliber bot` 子命令可自动化测试容器操作
 - GUI 规格原型见 `prototype/terminal.html`（CSS px = GUI px × 3，唯一规格文档）
 - 参考实现：`ref/InfiniStack`（上游源码 clone）、归档树 `../wheelchair-next-archive-20261024`（UselessMod/AE2/Mekanism 等）

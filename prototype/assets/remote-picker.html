@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>万能遥控器贴图候选 · 24×24</title>
+<style>
+  body{background:#17171c;color:#d8d8e0;font-family:-apple-system,"PingFang SC",sans-serif;margin:0;padding:24px;}
+  h1{font-size:20px;margin:0 0 4px;} .sub{color:#8a8a96;font-size:13px;margin-bottom:20px;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:20px;}
+  .card{background:#202028;border:1px solid #33333e;border-radius:10px;padding:16px;}
+  .card h2{font-size:15px;margin:0 0 2px;color:#f0f0f4;}
+  .card p{font-size:12px;color:#9a9aa6;margin:0 0 12px;min-height:32px;}
+  .row{display:flex;gap:16px;align-items:flex-start;}
+  .zoom{image-rendering:pixelated;background:
+    repeating-conic-gradient(#2a2a34 0% 25%, #1e1e26 0% 50%) 0 0/24px 24px;
+    border:1px solid #3a3a46;border-radius:4px;}
+  .one2one{image-rendering:pixelated;margin-top:6px;}
+  .tag{display:inline-block;margin-top:10px;font-size:11px;color:#6a6a78;}
+</style>
+</head>
+<body>
+<h1>万能遥控器贴图候选</h1>
+<div class="sub">24×24 逐像素 · 左=12×放大 · 右下=游戏内实际尺寸 · 棋盘格=透明</div>
+<div class="grid" id="grid"></div>
+<script>
+// 色板:MC 物品风(黑描边+饱和色+高光)
+const PAL={
+ K:'#16161c', // 描边
+ D:'#3a3a44', // 机身深灰
+ G:'#565662', // 机身中灰
+ L:'#7c7c8a', // 高光灰
+ W:'#e8e8ee', // 白
+ R:'#d64541', // 红
+ O:'#e67e22', // 橙
+ Y:'#f1c40f', // 黄
+ N:'#2ecc71', // 绿
+ B:'#3f8fdc', // 蓝
+ C:'#45d8c8', // 青(信号)
+ P:'#9b59b6', // 紫
+ S:'#0e1218', // 屏黑
+ T:'#4fd8c8', // 屏字青
+ Q:'#c0392b', // 轮椅深红(轮)
+};
+
+// ===== 候选 A:经典电视遥控(竖直,彩钮阵列+橙色确认) =====
+const A=[
+".......KKKKKKKKKK.......",
+".......KWRRRRRRWK.......",
+".......KDDDDDDDDK.......",
+".......KSSSSSSSSK.......",
+".......KSTTTRRTSK.......",
+".......KSTTTTTTSK.......",
+".......KSSSSSSSSK.......",
+".......KDDDDDDDDK.......",
+".......KRRDGGDBBK.......",
+".......KRRDGGDBBK.......",
+".......KDDDDDDDDK.......",
+".......KYYDCCDPWK.......",
+".......KYYDCCDPWK.......",
+".......KDDDDDDDDK.......",
+".......KLLDLLDLLK.......",
+".......KLLDLLDLLK.......",
+".......KDDDDDDDDK.......",
+".......KDOOOOOODK.......",
+".......KDOOOOOODK.......",
+".......KDDDDDDDDK.......",
+".......KDLDDLDDLK.......",
+".......KKKKKKKKKK.......",
+"........................",
+"........................",
+];
+
+// ===== 候选 B:科技万能遥控(顶部信号波+蓝导航盘) =====
+const B=[
+"...C....KKKKKKKKKK....C.",
+"....C...KWRRRRRRWK...C..",
+".....C..KDDDDDDDDK..C...",
+".......KSSSSSSSSK.......",
+".......KSTTTTTTSK.......",
+".......KSTTTTTTSK.......",
+".......KSSSSSSSSK.......",
+".......KDDDDDDDDK.......",
+".......KDDBBBBDDK.......",
+".......KDDBWWBDDK.......",
+".......KDDBBBBDDK.......",
+".......KDDDDDDDDK.......",
+".......KRRDGGDYYK.......",
+".......KRRDGGDYYK.......",
+".......KDDDDDDDDK.......",
+".......KCCDPPDLLK.......",
+".......KCCDPPDLLK.......",
+".......KDDDDDDDDK.......",
+".......KDLLLLLLDK.......",
+".......KKKKKKKKKK.......",
+"........................",
+"........................",
+"........................",
+"........................",
+];
+
+// ===== 候选 C:滑盖遥控(上滑盖深灰+下滑盖浅灰+橙导航环+接听挂断) =====
+const C=[
+".......KKKKKKKKKK.......",
+".......KWRRRRRRWK.......",
+".......KDDDDDDDDK.......",
+".......KKKKKKKKKK.......",
+".......KGGGGGGGGK.......",
+".......KGOOOOOOGK.......",
+".......KGOWWWWOGK.......",
+".......KGOWWWWOGK.......",
+".......KGOOOOOOGK.......",
+".......KGGGGGGGGK.......",
+".......KGLLGLLGLK.......",
+".......KGLLGLLGLK.......",
+".......KGGGGGGGGK.......",
+".......KGRRGNNNGK.......",
+".......KGRRGNNNGK.......",
+".......KGGGGGGGGK.......",
+".......KGLDLLDLLK.......",
+".......KKKKKKKKKK.......",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+];
+
+// ===== 候选 D:魔法紫(金钮+底部轮椅轮彩蛋) =====
+const D=[
+".......KKKKKKKKKK.......",
+".......KWPPPPPPWK.......",
+".......KPPPPPPPPK.......",
+".......KSSSSSSSSK.......",
+".......KSTTTTTTSK.......",
+".......KSSSSSSSSK.......",
+".......KPPPPPPPPK.......",
+".......KPPYYYYPPK.......",
+".......KPPYYYYPPK.......",
+".......KPPPPPPPPK.......",
+".......KPPYPPYPPK.......",
+".......KPPYPPYPPK.......",
+".......KPPPPPPPPK.......",
+".......KPPQQQQPPK.......",
+".......KPQWQQWQPK.......",
+".......KPQWQQWQPK.......",
+".......KPPQQQQPPK.......",
+".......KPPPPPPPPK.......",
+".......KKKKKKKKKK.......",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+];
+
+// ===== 候选 E:横向平放(红外头在左+屏幕+双色钮,MC 弓类横置惯例) =====
+const E=[
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+"..KKKKKKKKKKKKKKKKKKKK..",
+"..KWRRRRDDSSSSSSDDLLOK..",
+"..KWRRRRDDBBYYGGNNOOK..",
+"..KWRRRRDDBBYYGGNNOOK..",
+"..KDDDDDDDDDDDDDDDDDDK..",
+"..KKKKKKKKKKKKKKKKKKKK..",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+"........................",
+];
+
+const CANDS=[
+ {id:'A',name:'经典电视遥控',desc:'竖直手持视角。红外窗+青色小屏+红黄蓝绿青紫彩钮阵列+橙色大确认钮。最"遥控器"的形态,信息量大。',px:A},
+ {id:'B',name:'科技万能遥控',desc:'顶部青色信号波(万能语义)+蓝导航盘+侧彩钮+底部格栅。科技感最强,信号波是"控制万物"的点题。',px:B},
+ {id:'C',name:'滑盖遥控',desc:'上滑盖深灰/下滑盖浅灰双色+橙色导航环+红绿接听挂断钮。拟真度最高,色块少更耐看。',px:C},
+ {id:'D',name:'魔法紫·轮椅轮',desc:'紫色机身金色按钮,底部画了一个深红轮椅轮彩蛋——和 mod 身份绑定,辨识度独一份。',px:D},
+ {id:'E',name:'横向平放',desc:'MC 弓类横置惯例。红外头在左+长条屏幕+双色钮。侧视角,和竖直款气质完全不同。',px:E},
+];
+
+function draw(cv,px,scale){
+  // 校验 24×24
+  if(px.length!==24){cv.style.outline='2px solid red';console.error('rows!=24:'+px.length);}
+  px.forEach((r,i)=>{if(r.length!==24){cv.style.outline='2px solid red';console.error('row'+i+' len='+r.length);}});
+  cv.width=24*scale;cv.height=24*scale;
+  const ctx=cv.getContext('2d');
+  px.forEach((row,y)=>{
+    for(let x=0;x<row.length;x++){
+      const ch=row[x];
+      ctx.fillStyle=(ch==='.'||!PAL[ch])?'transparent':PAL[ch];
+      if(ch!=='.'&&PAL[ch])ctx.fillRect(x*scale,y*scale,scale,scale);
+    }
+  });
+}
+
+const grid=document.getElementById('grid');
+CANDS.forEach(c=>{
+  const card=document.createElement('div');card.className='card';
+  card.innerHTML=`<h2>${c.id} · ${c.name}</h2><p>${c.desc}</p>
+    <div class="row"><canvas class="zoom"></canvas>
+    <div><canvas class="one2one" style="width:24px;height:24px;"></canvas><br>
+    <span class="tag">${c.px.filter(r=>r.includes('K')).length} 行有效 · 24×24px</span></div></div>`;
+  grid.appendChild(card);
+  draw(card.querySelectorAll('canvas')[0],c.px,12);
+  draw(card.querySelectorAll('canvas')[1],c.px,1);
+});
+</script>
+</body>
+</html>

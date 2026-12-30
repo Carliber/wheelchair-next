@@ -1,13 +1,13 @@
 [
 {
-  "modid": "wheelchair",
-  "name": "轮椅Mod",
-  "description": "轮椅Mod 重启骨架",
+  "modid": "carliber",
+  "name": "carliber的跳过人生 mod",
+  "description": "carliber一键跳过人生",
   "version": "${version}",
   "mcversion": "${mcversion}",
   "url": "",
   "updateUrl": "",
-  "authorList": ["wheelchair"],
+  "authorList": ["carliber"],
   "credits": "",
   "logoFile": "",
   "screenshots": [],

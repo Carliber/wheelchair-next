@@ -1,0 +1,18 @@
+package carliber.compat.mixins.thaumcraft;
+
+import thaumcraft.common.tiles.TileArcaneBore;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
+import org.spongepowered.asm.mixin.Pseudo;
+import carliber.compat.helper.Configurables;
+
+@Mixin(TileArcaneBore.class)
+@Pseudo
+public abstract class MixinTileArcaneBore {
+
+    @Overwrite(remap = false)
+    public int func_70297_j_() {
+        return Configurables.maxStackSize;
+    }
+
+}

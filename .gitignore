@@ -21,3 +21,14 @@ ref/
 libs/compat/
 compat-libs/
 run-client.log*
+
+# 项目级技能软链(真源在 ~/.agents/skills-lib/)
+.agents/
+
+# 本地工具 / 环境 / 文档(按惯例不入库)
+.codegraph/
+.jdks/
+.openidea/
+.carliber-ui/
+modpack-world-backup-*/
+doc/

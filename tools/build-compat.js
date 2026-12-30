@@ -1,4 +1,4 @@
-// Rebuild libs/wheelchair-compat.jar from src/compat/java (ported InfiniStack, MIT).
+// Rebuild libs/carliber-compat.jar from src/compat/java (ported InfiniStack, MIT).
 // Files with still-missing compile deps are EXCLUDED and recorded in
 // ref/compat-fail-list.txt — drop the missing jars into compat-libs/ and rerun.
 const fs = require('fs');
@@ -76,5 +76,5 @@ if (err) {
 }
 excluded = [...new Set(excluded)];
 fs.writeFileSync(path.join(ROOT, 'ref/compat-fail-list.txt'), excluded.map(f => f.replace(ROOT + path.sep, '').replace(/\\/g, '/')).sort().join('\n') + '\n');
-cp.execSync(`jar cf "${path.join(ROOT, 'libs/wheelchair-compat.jar')}" .`, { cwd: outDir });
+cp.execSync(`jar cf "${path.join(ROOT, 'libs/carliber-compat.jar')}" .`, { cwd: outDir });
 console.log(`OK: ${active.length} compiled, ${excluded.length} excluded (ref/compat-fail-list.txt)`);

@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>存储 + 合成终端 + 反合成 · 3 方案</title>
+<style>
+  :root{--z:2;} /* 1 GUI px = var(--z) CSS px */
+  body{background:#17171c;color:#d8d8e0;font-family:-apple-system,"PingFang SC",sans-serif;margin:0;padding:24px;}
+  h1{font-size:20px;margin:0 0 4px;} .sub{color:#8a8a96;font-size:13px;margin-bottom:6px;}
+  h2{font-size:16px;color:#4fd8c8;margin:28px 0 4px;}
+  .verdict{font-size:12px;color:#9a9aa6;margin:0 0 10px;max-width:640px;line-height:1.7;}
+  .verdict b.g{color:#2ecc71;} .verdict b.b{color:#e05a5a;}
+  .panel-wrap{display:inline-block;vertical-align:top;margin-right:20px;}
+  .panel{background:#c6c6c6;image-rendering:pixelated;box-shadow:0 0 0 2px #1a1a1f, 4px 6px 0 rgba(0,0,0,.5);position:relative;}
+  .mc-title{color:#404040;font-weight:700;font-family:Menlo,monospace;}
+  .slot{width:calc(18px*var(--z));height:calc(18px*var(--z));background:#8b8b8b;
+    box-shadow:inset calc(2px*var(--z)) calc(2px*var(--z)) 0 #373737, inset calc(-2px*var(--z)) calc(-2px*var(--z)) 0 #ffffff;
+    position:relative;}
+  .slot .item{position:absolute;left:calc(1px*var(--z));top:calc(1px*var(--z));width:calc(16px*var(--z));height:calc(16px*var(--z));}
+  .slot .cnt{position:absolute;right:calc(0px*var(--z));bottom:calc(-2px*var(--z));font:700 calc(10px*var(--z)) Menlo,monospace;color:#fff;text-shadow:calc(1px*var(--z)) calc(1px*var(--z)) 0 #1a1a1f;}
+  .btn{background:linear-gradient(#c8c8c8,#9d9d9d);border:2px solid;border-color:#fff #555 #555 #fff;color:#2b2b2b;
+    font:700 calc(10px*var(--z)) Menlo,monospace;text-align:center;cursor:default;}
+  .btn.on{background:linear-gradient(#e8e8e8,#b8d8b8);}
+  .search{background:#000;color:#fff;font:calc(11px*var(--z)) Menlo,monospace;padding:calc(2px*var(--z)) calc(4px*var(--z));}
+  .sb{width:calc(8px*var(--z));background:#6a6a6a;box-shadow:inset calc(1px*var(--z)) calc(1px*var(--z)) 0 #555;}
+  .knob{background:#c8c8c8;box-shadow:inset calc(1px*var(--z)) calc(1px*var(--z)) 0 #fff, inset calc(-1px*var(--z)) calc(-1px*var(--z)) 0 #777;height:calc(24px*var(--z));}
+  .row{display:flex;}
+  .it-iron{background:#d8d8d8;border:1px solid #8a8a8a;} .it-gold{background:#f5d442;border:1px solid #a8891f;}
+  .it-dia{background:#4aedd9;border:1px solid #23a89a;} .it-red{background:#c84541;border:1px solid #7d1f1c;}
+  .it-log{background:#6b4f2a;border:1px solid #3d2c14;} .it-cob{background:#7a7a7a;border:1px solid #4a4a4a;}
+  .it-sand{background:#dbcf9c;border:1px solid #9a8f60;} .it-blaze{background:#f5a742;border:1px solid #a86410;}
+  .it-perl{background:#2dbba8;border:1px solid #187a6e;} .it-book{background:#8a5a2b;border:1px solid #4d2f12;}
+  .arrow{width:calc(24px*var(--z));display:flex;align-items:center;justify-content:center;color:#8a8a8a;font-size:calc(16px*var(--z));font-weight:700;}
+  .tag{display:inline-block;font:700 calc(9px*var(--z)) Menlo,monospace;padding:calc(1px*var(--z)) calc(4px*var(--z));margin-left:calc(4px*var(--z));}
+  .tag.src{background:#3f8fdc;color:#fff;} .tag.mana{background:#9b59b6;color:#fff;} .tag.furn{background:#e67e22;color:#fff;}
+  .have{color:#1a6b1a;} .lack{color:#a82323;font-weight:700;}
+  .tooltip{position:absolute;background:rgba(16,4,36,.95);border:1px solid #2a0a6a;box-shadow:0 0 0 1px #100024;
+    color:#fff;font:calc(10px*var(--z) - 1px) Menlo,monospace;padding:calc(3px*var(--z)) calc(4px*var(--z));z-index:5;white-space:nowrap;}
+  .tooltip .t2{color:#8a8aa8;}
+</style>
+</head>
+<body>
+<h1>存储 + 合成终端 + 反合成 · 3 方案</h1>
+<div class="sub">合成终端常驻(=AE 习惯,现状保持)· 拆解解耦为「反合成」独立页(不止工作台:熔炉/机器/魔法配方全可反查)</div>
+
+<!-- ================ 方案 A ================ -->
+<h2>方案 A · 三 Tab 终端(单面板切页)</h2>
+<div class="verdict">
+  一个 214 宽面板,顶 Tab 切 <b>存储 / 合成 / 反合成</b> 三页。存储屏=现状网格;合成屏=网格缩小到 4 行+3×3 合成格常驻同屏(AE 终端形);反合成屏=查询槽+来源列表+原料预览。<br>
+  <b class="g">优点:</b>一个键一个 GUI,结构最贴现状(GuiStoragePage 只加一屏),代码增量最小。<b class="b">缺点:</b>切 Tab 才能到反合成;存储+合成同屏时网格缩到 4 行。
+</div>
+<div class="panel-wrap">
+  <!-- A-存储屏 -->
+  <div class="panel" style="width:calc(214px*var(--z));padding:calc(6px*var(--z));display:none"></div>
+  <div class="panel" style="width:calc(214px*var(--z));padding:calc(6px*var(--z));">
+    <div style="display:flex;gap:calc(2px*var(--z));margin-bottom:calc(4px*var(--z));">
+      <div class="btn" style="flex:1;padding:calc(2px*var(--z)) 0;">存储</div>
+      <div class="btn" style="flex:1;padding:calc(2px*var(--z)) 0;">合成</div>
+      <div class="btn on" style="flex:1;padding:calc(2px*var(--z)) 0;">反合成</div>
+    </div>
+    <div style="margin-bottom:calc(6px*var(--z));color:#404040;font:700 calc(10px*var(--z)) Menlo,monospace;">要反查的产物 ↓ 放入</div>
+    <div class="row" style="margin-bottom:calc(6px*var(--z));">
+      <div class="slot"><div class="item it-dia"></div></div>
+      <div style="margin-left:calc(6px*var(--z));color:#404040;font:calc(10px*var(--z)) Menlo,monospace;">钻石 ×1<br><span style="color:#6a6a6a;">4 个来源:</span></div>
+    </div>
+    <div style="background:#b0b0b0;box-shadow:inset calc(1px*var(--z)) calc(1px*var(--z)) 0 #8a8a8a;padding:calc(3px*var(--z));">
+      <div style="background:#d6d6d6;padding:calc(3px*var(--z));margin-bottom:calc(2px*var(--z));display:flex;align-items:center;">
+        <span class="tag src">工作台</span>
+        <span style="color:#404040;font:calc(10px*var(--z)) Menlo,monospace;margin-left:calc(4px*var(--z));">4×钻石 → 钻石块</span>
+      </div>
+      <div style="background:#eaeaea;padding:calc(3px*var(--z));margin-bottom:calc(2px*var(--z));display:flex;align-items:center;outline:calc(2px*var(--z)) solid #1a1a1f;">
+        <span class="tag src">工作台</span>
+        <span style="color:#404040;font:calc(10px*var(--z)) Menlo,monospace;margin-left:calc(4px*var(--z));">2×钻石 + 1×木棍 → 钻石剑</span>
+      </div>
+      <div style="background:#d6d6d6;padding:calc(3px*var(--z));margin-bottom:calc(2px*var(--z));display:flex;align-items:center;">
+        <span class="tag furn">熔炉</span>
+        <span style="color:#404040;font:calc(10px*var(--z)) Menlo,monospace;margin-left:calc(4px*var(--z));">钻石矿 → 钻石(烧)</span>
+      </div>
+      <div style="background:#d6d6d6;padding:calc(3px*var(--z));display:flex;align-items:center;">
+        <span class="tag mana">魔力灌注</span>
+        <span style="color:#404040;font:calc(10px*var(--z)) Menlo,monospace;margin-left:calc(4px*var(--z));">钻石+mana → 魔钻</span>
+      </div>
+    </div>
+    <div style="margin-top:calc(6px*var(--z));color:#404040;font:700 calc(10px*var(--z)) Menlo,monospace;">选中「钻石剑」的原料核对:</div>
+    <div style="margin-top:calc(3px*var(--z));font:calc(10px*var(--z)) Menlo,monospace;color:#404040;">
+      <div><span class="have">● 钻石 ×2</span> <span style="color:#6a6a6a;">(库存 1.2K)</span></div>
+      <div><span class="lack">● 木棍 ×1</span> <span style="color:#6a6a6a;">(库存 0 — 缺!)</span></div>
+    </div>
+    <div class="row" style="margin-top:calc(8px*var(--z));gap:calc(6px*var(--z));">
+      <div class="btn" style="padding:calc(3px*var(--z)) calc(8px*var(--z));">反合成 1 件</div>
+      <div class="btn" style="padding:calc(3px*var(--z)) calc(8px*var(--z));">Shift 全拆</div>
+    </div>
+  </div>
+  <!-- A-合成屏(存储+合成同屏形态) -->
+  <div class="panel" style="width:calc(214px*var(--z));padding:calc(6px*var(--z));margin-top:calc(12px*var(--z));">
+    <div style="display:flex;gap:calc(2px*var(--z));margin-bottom:calc(4px*var(--z));">
+      <div class="btn" style="flex:1;padding:calc(2px*var(--z)) 0;">存储</div>
+      <div class="btn on" style="flex:1;padding:calc(2px*var(--z)) 0;">合成</div>
+      <div class="btn" style="flex:1;padding:calc(2px*var(--z)) 0;">反合成</div>
+    </div>
+    <div class="row" style="margin-bottom:calc(4px*var(--z));"><div class="search" style="flex:1;">diamond<i style="color:#8a8a8a;">|</i></div>
+      <div class="btn" style="padding:calc(2px*var(--z)) calc(5px*var(--z));margin-left:calc(4px*var(--z));">数量↓</div></div>
+    <div class="row">
+      <div style="display:grid;grid-template-columns:repeat(9,calc(18px*var(--z)));gap:calc(1px*var(--z));">
+        <div class="slot"><div class="item it-dia"></div><div class="cnt">1.2K</div></div><div class="slot"><div class="item it-gold"></div><div class="cnt">840</div></div>
+        <div class="slot"><div class="item it-red"></div><div class="cnt">3.4K</div></div><div class="slot"></div>
+        <div class="slot"><div class="item it-log"></div><div class="cnt">512</div></div><div class="slot"><div class="item it-cob"></div><div class="cnt">9.9K</div></div>
+        <div class="slot"></div><div class="slot"><div class="item it-sand"></div><div class="cnt">2.1K</div></div><div class="slot"></div>
+        <div class="slot"><div class="item it-blaze"></div><div class="cnt">64</div></div><div class="slot"><div class="item it-perl"></div><div class="cnt">128</div></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"><div class="item it-book"></div><div class="cnt">6</div></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div>
+      <div class="sb" style="margin-left:calc(3px*var(--z));height:calc(108px*var(--z));"><div class="knob" style="margin-top:calc(12px*var(--z));"></div></div>
+    </div>
+    <div class="row" style="margin-top:calc(6px*var(--z));align-items:center;">
+      <div style="display:grid;grid-template-columns:repeat(3,calc(18px*var(--z)));gap:calc(1px*var(--z));">
+        <div class="slot"><div class="item it-dia"></div></div><div class="slot"><div class="item it-dia"></div></div><div class="slot"></div>
+        <div class="slot"><div class="item it-dia"></div></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"><div class="item it-log"></div></div><div class="slot"></div>
+      </div>
+      <div class="arrow">➜</div>
+      <div class="slot"><div class="item it-dia"></div><div class="cnt">2</div></div>
+      <div style="margin-left:calc(8px*var(--z));">
+        <div class="btn" style="padding:calc(2px*var(--z)) calc(5px*var(--z));margin-bottom:calc(3px*var(--z));">Shift 批量</div>
+        <div style="color:#404040;font:calc(9px*var(--z)) Menlo,monospace;">配方冲突 ‹2/2›</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================ 方案 B ================ -->
+<h2>方案 B · 分栏终端(左存储右工坊,一屏双区)</h2>
+<div class="verdict">
+  面板加宽到 <b>250</b>(AE2 终端 197 宽先例,画布 480 放得下):左 6 列存储网格常驻滚动,右工坊栏=<b>合成 3×3 与反合成上下叠放</b>常驻可见,无 Tab。<br>
+  <b class="g">优点:</b>边浏览边合成,信息全部同屏零切换。<b class="b">缺点:</b>左网格只剩 6 列(翻页多);右栏双工坊并排拥挤;加宽 GUI 与现有 214 布局常量全改。
+</div>
+<div class="panel-wrap">
+  <div class="panel" style="width:calc(250px*var(--z));padding:calc(6px*var(--z));">
+    <div class="mc-title" style="font-size:calc(11px*var(--z));margin-bottom:calc(4px*var(--z));">轮椅终端</div>
+    <div class="row">
+      <!-- 左:存储 -->
+      <div>
+        <div class="search" style="width:calc(116px*var(--z));margin-bottom:calc(4px*var(--z));">dia</div>
+        <div class="row">
+          <div style="display:grid;grid-template-columns:repeat(6,calc(18px*var(--z)));gap:calc(1px*var(--z));">
+            <div class="slot"><div class="item it-dia"></div><div class="cnt">1.2K</div></div><div class="slot"><div class="item it-gold"></div><div class="cnt">840</div></div>
+            <div class="slot"><div class="item it-red"></div><div class="cnt">3.4K</div></div><div class="slot"></div>
+            <div class="slot"><div class="item it-log"></div><div class="cnt">512</div></div><div class="slot"><div class="item it-cob"></div><div class="cnt">9.9K</div></div>
+            <div class="slot"><div class="item it-sand"></div><div class="cnt">2.1K</div></div><div class="slot"><div class="item it-blaze"></div><div class="cnt">64</div></div>
+            <div class="slot"></div><div class="slot"><div class="item it-perl"></div><div class="cnt">128</div></div>
+            <div class="slot"></div><div class="slot"><div class="item it-book"></div><div class="cnt">6</div></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+          </div>
+          <div class="sb" style="margin-left:calc(2px*var(--z));height:calc(144px*var(--z));"><div class="knob"></div></div>
+        </div>
+      </div>
+      <!-- 右:工坊栏 -->
+      <div style="margin-left:calc(8px*var(--z));">
+        <div style="color:#404040;font:700 calc(10px*var(--z)) Menlo,monospace;margin-bottom:calc(2px*var(--z));">合成</div>
+        <div class="row" style="align-items:center;">
+          <div style="display:grid;grid-template-columns:repeat(3,calc(18px*var(--z)));gap:calc(1px*var(--z));">
+            <div class="slot"><div class="item it-dia"></div></div><div class="slot"><div class="item it-dia"></div></div><div class="slot"></div>
+            <div class="slot"><div class="item it-dia"></div></div><div class="slot"></div><div class="slot"></div>
+            <div class="slot"></div><div class="slot"><div class="item it-log"></div></div><div class="slot"></div>
+          </div>
+          <div class="arrow">➜</div>
+          <div class="slot"><div class="item it-dia"></div><div class="cnt">2</div></div>
+        </div>
+        <div class="btn" style="padding:calc(2px*var(--z)) 0;margin-top:calc(4px*var(--z));">Shift 批量</div>
+        <div style="color:#404040;font:700 calc(10px*var(--z)) Menlo,monospace;margin:calc(8px*var(--z)) 0 calc(2px*var(--z));">反合成</div>
+        <div class="row" style="align-items:center;">
+          <div class="slot"><div class="item it-dia"></div></div>
+          <div class="arrow">➜</div>
+          <div style="display:grid;grid-template-columns:repeat(3,calc(14px*var(--z)));gap:calc(1px*var(--z));">
+            <div style="width:calc(14px*var(--z));height:calc(14px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+            <div style="width:calc(14px*var(--z));height:calc(14px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+            <div style="width:calc(14px*var(--z));height:calc(14px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+            <div style="width:calc(14px*var(--z));height:calc(14px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+            <div style="width:calc(14px*var(--z));height:calc(14px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+            <div style="width:calc(14px*var(--z));height:calc(14px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+          </div>
+        </div>
+        <div style="margin-top:calc(4px*var(--z));font:calc(9px*var(--z)) Menlo,monospace;">
+          <span class="tag src">工作台</span><span class="tag furn">熔炉</span><span class="tag mana">魔力</span>
+        </div>
+        <div style="margin-top:calc(4px*var(--z));font:calc(9px*var(--z)) Menlo,monospace;color:#404040;">
+          <span class="have">钻×2 有</span> <span class="lack">棍×1 缺</span>
+        </div>
+        <div class="btn" style="padding:calc(2px*var(--z)) 0;margin-top:calc(4px*var(--z));">反合成 1 件</div>
+      </div>
+    </div>
+    <div class="mc-title" style="font-size:calc(10px*var(--z));margin-top:calc(6px*var(--z));color:#6a6a6a;">左:存储(6 列滚动) 右:工坊常驻</div>
+  </div>
+</div>
+
+<!-- ================ 方案 C ================ -->
+<h2>方案 C · 大网格全屏 + 悬浮工坊(点物品弹操作)</h2>
+<div class="verdict">
+  存储网格最大化(9 列×7 行),无固定合成区;合成格与反合成收进<b>右侧悬浮 Dock</b>(可收起);对物品按 R = 反查浮窗。<br>
+  <b class="g">优点:</b>浏览面积最大(10 万类型最受益);Dock 可折叠让位网格。<b class="b">缺点:</b>浮窗/Dock 是非 MC 原生控件,自绘量大;合成要先把材料点进 Dock,多一步。
+</div>
+<div class="panel-wrap">
+  <div class="panel" style="width:calc(214px*var(--z));padding:calc(6px*var(--z));">
+    <div class="row" style="margin-bottom:calc(4px*var(--z));"><div class="search" style="flex:1;">dia</div>
+      <div class="btn" style="padding:calc(2px*var(--z)) calc(5px*var(--z));margin-left:calc(4px*var(--z));">数量↓</div></div>
+    <div class="row">
+      <div style="display:grid;grid-template-columns:repeat(9,calc(18px*var(--z)));gap:calc(1px*var(--z));">
+        <div class="slot"><div class="item it-dia"></div><div class="cnt">1.2K</div></div><div class="slot"><div class="item it-gold"></div><div class="cnt">840</div></div>
+        <div class="slot"><div class="item it-red"></div><div class="cnt">3.4K</div></div><div class="slot"></div>
+        <div class="slot"><div class="item it-log"></div><div class="cnt">512</div></div><div class="slot"><div class="item it-cob"></div><div class="cnt">9.9K</div></div>
+        <div class="slot"></div><div class="slot"><div class="item it-sand"></div><div class="cnt">2.1K</div></div><div class="slot"></div>
+        <div class="slot"><div class="item it-blaze"></div><div class="cnt">64</div></div><div class="slot"><div class="item it-perl"></div><div class="cnt">128</div></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"><div class="item it-book"></div><div class="cnt">6</div></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div>
+      <div class="sb" style="margin-left:calc(3px*var(--z));height:calc(144px*var(--z));"><div class="knob" style="height:calc(18px*var(--z));"></div></div>
+    </div>
+    <!-- 悬浮 Dock -->
+    <div style="position:absolute;right:calc(10px*var(--z));top:calc(64px*var(--z));width:calc(76px*var(--z));background:#d6d6d6;border:calc(2px*var(--z)) solid #8a8a8a;padding:calc(3px*var(--z));box-shadow:calc(3px*var(--z)) calc(3px*var(--z)) 0 rgba(0,0,0,.35);">
+      <div class="mc-title" style="font-size:calc(9px*var(--z));">工坊</div>
+      <div style="display:grid;grid-template-columns:repeat(3,calc(16px*var(--z)));gap:calc(1px*var(--z));margin-top:calc(2px*var(--z));">
+        <div style="width:calc(16px*var(--z));height:calc(16px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+        <div style="width:calc(16px*var(--z));height:calc(16px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+        <div style="width:calc(16px*var(--z));height:calc(16px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+        <div style="width:calc(16px*var(--z));height:calc(16px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+        <div style="width:calc(16px*var(--z));height:calc(16px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+        <div style="width:calc(16px*var(--z));height:calc(16px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+        <div style="width:calc(16px*var(--z));height:calc(16px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+        <div style="width:calc(16px*var(--z));height:calc(16px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+        <div style="width:calc(16px*var(--z));height:calc(16px*var(--z));background:#8b8b8b;box-shadow:inset 1px 1px 0 #373737, inset -1px -1px 0 #fff;"></div>
+      </div>
+      <div class="btn" style="padding:calc(1px*var(--z)) 0;margin-top:calc(3px*var(--z));font-size:calc(9px*var(--z));">合成</div>
+      <div class="btn" style="padding:calc(1px*var(--z)) 0;margin-top:calc(2px*var(--z));font-size:calc(9px*var(--z));">反合成</div>
+    </div>
+    <!-- R 键反查浮窗 -->
+    <div class="tooltip" style="left:calc(150px*var(--z));top:calc(128px*var(--z));width:calc(128px*var(--z));">
+      <span style="color:#ffd75e;">钻石剑</span> <span class="t2">×1</span><br>
+      <span class="t2">来源:</span><br>
+      · 工作台(2 钻+棍)<br>
+      · 工作台(配方 B)<br>
+      <span class="t2">[R] 反查 &nbsp; [E] 反合成</span>
+    </div>
+    <div class="mc-title" style="font-size:calc(10px*var(--z));margin-top:calc(8px*var(--z));color:#6a6a6a;">按 R 浮窗反查 · Dock 可折叠</div>
+  </div>
+</div>
+
+<div style="height:40px"></div>
+</body>
+</html>

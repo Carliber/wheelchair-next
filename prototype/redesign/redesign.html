@@ -390,7 +390,7 @@ button{font-family:inherit}
     <div class="mcard"><b>手杖</b><span class="from">原「手杖」页（参数并排 + 模式藏在角标）</span>
       <p>五模式改为顶部卡片选择，参数随所选模式展开；精准/时运提炼为全局「采掘基础」常驻侧栏；模式与代码实际行为对齐（普通=单块+捕捉）。</p></div>
     <div class="mcard"><b>设置</b><span class="from">原「设置」占位原型</span>
-      <p>按存取 / 附魔 / 能源 / 设施 / 存储 / 接口分组；标出哪些可实时切换、哪些属于 wheelchair.cfg 配置项。</p></div>
+      <p>按存取 / 附魔 / 能源 / 设施 / 存储 / 接口分组；标出哪些可实时切换、哪些属于 carliber.cfg 配置项。</p></div>
   </div>
   <p class="foot">示例数据均为演示用；导航、页签、物品选择、筛选、天平、拆解、附魔、设施收获、世界标记、手杖模式与设置开关均可点击。旧 prototype/ 页面未改动。</p>
 </section>
@@ -593,7 +593,7 @@ const HINTS = {
   facility:'手杖普通态右键生物 = 捕捉进产线 · 同注册名合并 S+1 · 满 S 自动拒绝新捕捉 · 异常行可重试',
   world:'标记由手杖手势添加 · 拆除世界方块自动取消 · 能源：<span class="ok">存</span> = 机器→存储池 <span class="red">取</span> = 存储池→机器',
   staff:'游戏内 <span class="kbd">Shift+右键</span> 循环五态 · 本页选择模式同样立即同步 · 参数改动即存即用',
-  settings:'实时项改动立即同步；标 <span class="tag">wheelchair.cfg</span> 的项需编辑配置文件后重载'
+  settings:'实时项改动立即同步；标 <span class="tag">carliber.cfg</span> 的项需编辑配置文件后重载'
 };
 
 /* ── 仓库 ───────────────────────────────────────────── */
@@ -1108,7 +1108,7 @@ function renderSettings(){
       </div>
     </div>
     <div class="panel">
-      <div class="panel-h"><b>能源</b><span class="tag">wheelchair.cfg</span></div>
+      <div class="panel-h"><b>能源</b><span class="tag">carliber.cfg</span></div>
       <div class="panel-b">
         <div class="kv"><span>EU → RF 换算</span><b class="amber">× 4</b></div>
         <div class="kv"><span>能源池</span><b>RF（旧 EU 存量已按 ×4 合并）</b></div>
@@ -1116,7 +1116,7 @@ function renderSettings(){
       </div>
     </div>
     <div class="panel">
-      <div class="panel-h"><b>设施</b><span class="tag">wheelchair.cfg</span></div>
+      <div class="panel-h"><b>设施</b><span class="tag">carliber.cfg</span></div>
       <div class="panel-b">
         <div class="kv"><span>结算周期</span><b>10 秒 (200 tick)</b></div>
         <div class="kv"><span>生长库存上限 S</span><b>64</b></div>
@@ -1125,7 +1125,7 @@ function renderSettings(){
       </div>
     </div>
     <div class="panel">
-      <div class="panel-h"><b>存储</b><span class="tag">wheelchair.cfg</span></div>
+      <div class="panel-h"><b>存储</b><span class="tag">carliber.cfg</span></div>
       <div class="panel-b">
         <div class="kv"><span>物品种类</span><b>1,284 / 100,000</b></div>
         <div class="kv"><span>NBT 原型占用</span><b>412 / 1,024 KB</b></div>
@@ -1137,7 +1137,7 @@ function renderSettings(){
     <div class="panel">
       <div class="panel-h"><b>接口与操作</b></div>
       <div class="panel-b">
-        <div class="srow"><div><b>AE2 存储桥</b><small>轮椅存储单元 wheelchair:ae_cell</small></div><span class="tag ok">● 已连接</span></div>
+        <div class="srow"><div><b>AE2 存储桥</b><small>轮椅存储单元 carliber:ae_cell</small></div><span class="tag ok">● 已连接</span></div>
         <div class="srow"><div><b>终端快捷键</b><small>在游戏内打开 / 关闭轮椅终端</small></div><span class="kbd">O</span></div>
         <div class="srow"><div><b>手杖切换模式</b><small>任意处（含空中）循环五态</small></div><span class="kbd">Shift + 右键</span></div>
         <div class="desc">AE2 缺席时桥自动跳过，不影响其他页面。</div>

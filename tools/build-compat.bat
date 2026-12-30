@@ -1,5 +1,5 @@
 @echo off
-rem Rebuild libs/wheelchair-compat.jar from src/compat/java (ported InfiniStack, MIT).
+rem Rebuild libs/carliber-compat.jar from src/compat/java (ported InfiniStack, MIT).
 rem Classpath: forgeBin + lwjgl + jsr305 + log4j + netty + unimixins + compat-libs (modpack jars).
 setlocal
 set CACHE=%USERPROFILE%\.gradle\caches
@@ -17,5 +17,5 @@ dir /s /b *.java > "%TEMP%\compat-srcs.txt"
 javac -proc:none -source 1.8 -target 1.8 -encoding UTF-8 -nowarn -d "%~dp0..\build\compat-classes" -cp "%CP%" "%TEMP%\compat-srcs.txt"
 if errorlevel 1 ( echo COMPILE FAILED & exit /b 1 )
 cd /d "%~dp0..\build\compat-classes"
-jar cf ..\..\libs\wheelchair-compat.jar .
-echo OK: libs\wheelchair-compat.jar rebuilt
+jar cf ..\..\libs\carliber-compat.jar .
+echo OK: libs\carliber-compat.jar rebuilt

@@ -1,0 +1,595 @@
+package carliber.server;
+
+import com.mojang.authlib.GameProfile;
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import carliber.value.StorageData;
+
+import java.nio.charset.Charset;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Headless server smoke (dev only): {@code gradlew runServerSmoke} starts a
+ * dedicated server with -Dcarliber.smoke=true; 20 ticks in, a FakePlayer drives
+ * the /carliber backend and every assertion is logged as a
+ * [carliber-smoke] line, then the server shuts itself down.
+ *
+ * FakePlayer facts (javap, forgeBin 1.7.10): canCommandSenderUseCommand is
+ * always false -> we call processCommand directly (permission layer not under
+ * test); addChatComponentMessage is a no-op BUT addChatMessage (EntityPlayerMP)
+ * still sends a packet through playerNetServerHandler, which is null -> we hang
+ * a sendPacket-less NetHandlerPlayServer on it; updateHeldItem() is skipped via
+ * isChangingQuantityOnly=true.
+ *
+ * Counts are asserted as DELTAS against the pre-existing world ledger so the
+ * test world never needs wiping between runs.
+ */
+public final class ServerSmoke {
+
+    private static final int DELAY_TICKS = 20;
+    private static final UUID ID = UUID.nameUUIDFromBytes("[CarliberSmoke]".getBytes(Charset.forName("UTF-8")));
+
+    private int ticks;
+    private int pass;
+    private int fail;
+
+    private ServerSmoke() {}
+
+    public static void install() {
+        if (!Boolean.getBoolean("carliber.smoke")) return;
+        FMLCommonHandler.instance().bus().register(new ServerSmoke());
+        cpw.mods.fml.common.FMLLog.info("[carliber-smoke] armed", new Object[0]);
+    }
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent e) {
+        if (e.phase != TickEvent.Phase.END) return;
+        if (++ticks < DELAY_TICKS) return;
+        FMLCommonHandler.instance().bus().unregister(this);
+        try {
+            run();
+        } catch (Throwable t) {
+            check("no crash", false);
+            cpw.mods.fml.common.FMLLog.log(org.apache.logging.log4j.Level.ERROR, t,
+                    "[carliber-smoke] crashed", new Object[0]);
+        }
+        cpw.mods.fml.common.FMLLog.info("[carliber-smoke] PASS %d FAIL %d",
+                new Object[]{Integer.valueOf(pass), Integer.valueOf(fail)});
+        MinecraftServer.getServer().initiateShutdown();
+    }
+
+    private void run() {
+        WorldServer w = MinecraftServer.getServer().worldServerForDimension(0);
+        FakePlayer p = FakePlayerFactory.get(w, new GameProfile(ID, "[CarliberSmoke]"));
+        p.isChangingQuantityOnly = true;
+        // commands answer via addChatMessage -> playerNetServerHandler.sendPacket; a bare
+        // NetworkManager (no channel) is enough, we only need sendPacket to be a no-op
+        p.playerNetServerHandler = new net.minecraft.network.NetHandlerPlayServer(
+                MinecraftServer.getServer(), new net.minecraft.network.NetworkManager(false), p) {
+            @Override
+            public void sendPacket(net.minecraft.network.Packet pkt) {}
+        };
+        carliber.CommandCarliber cmd = new carliber.CommandCarliber();
+        StorageData st = StorageData.get(w);
+
+        // [1] store: hold 64 stone -> /carliber store
+        String stone = StorageData.uidOf(new ItemStack(Blocks.stone, 1));
+        long s0 = st.count(stone);
+        p.inventory.setInventorySlotContents(0, new ItemStack(Blocks.stone, 64));
+        p.inventory.currentItem = 0;
+        cmd.processCommand(p, new String[]{"store"});
+        check("store 64 stone", st.count(stone) == s0 + 64 && p.inventory.getCurrentItem() == null);
+
+        // [2] take: /carliber take <stone> 16
+        cmd.processCommand(p, new String[]{"take", stone, "16"});
+        check("take 16 stone", st.count(stone) == s0 + 48 && countInInventory(p, Item.getItemFromBlock(Blocks.stone)) == 16);
+
+        // [3] dismantle: 1 crafting_table -> 4 planks (vanilla shaped recipe, source 0)
+        ItemStack table = new ItemStack(Blocks.crafting_table, 1);
+        String uidTable = StorageData.uidOf(table);
+        String uidPlanks = StorageData.uidOf(
+                carliber.recipe.ReverseRecipeIndex.reverse(table).get(0).inputs.get(0));
+        long t0 = st.count(uidTable);
+        long q0 = st.count(uidPlanks);
+        p.inventory.setInventorySlotContents(0, table);
+        cmd.processCommand(p, new String[]{"store"});
+        check("store crafting_table", st.count(uidTable) == t0 + 1);
+        cmd.processCommand(p, new String[]{"dismantle", uidTable, "1"});
+        check("dismantle 1 table -> 4 planks",
+                st.count(uidTable) == t0 && st.count(uidPlanks) == q0 + 4);
+
+        // [4] craft: 1 crafting_table <- 4 planks via /carliber craft <uid> 1 (source 0 = vanilla 工作台).
+        //     Taking apart then putting back together must land on the pre-[3] ledger (design §2.3 loop).
+        //     Top up to 9 planks first: [4]+[5] consume 4+5, and a fresh world starts with only 4
+        //     ([3]'s output) — without this the boat assert depended on leftovers from earlier runs.
+        if (st.count(uidPlanks) < 9) st.deposit(new ItemStack(Blocks.planks, (int) (9 - st.count(uidPlanks))));
+        long t4 = st.count(uidTable);
+        long q4 = st.count(uidPlanks);
+        cmd.processCommand(p, new String[]{"craft", uidTable, "1"});
+        check("craft 1 table <- 4 planks (back to dismantle start)",
+                st.count(uidTable) == t4 + 1 && st.count(uidPlanks) == q4 - 4);
+
+        // [5] boat = 5x planks@32767 (vanilla CraftingManager.addRecipe Block branch): the wildcard is resolved
+        //     against the ledger by item key (dedicated server getSubItems is unreliable - only ever yields @0);
+        //     the input's item class + wildcard count are logged as evidence
+        ItemStack boat = new ItemStack(net.minecraft.init.Items.boat, 1);
+        String uidBoat = StorageData.uidOf(boat);
+        long b5 = st.count(uidBoat);
+        cmd.processCommand(p, new String[]{"craft", uidBoat, "1"});
+        java.util.List<carliber.recipe.Recipe> boatRs = carliber.recipe.ReverseRecipeIndex.reverseRecipes(boat);
+        carliber.recipe.Recipe.Ing boatIn = boatRs.isEmpty() ? null : boatRs.get(0).inputs.get(0);
+        int boatWild = boatIn == null ? -1 : boatIn.wildcards.size();
+        check("craft 1 boat <- 5 planks (wildcards=" + boatWild + ", item="
+                        + (boatIn == null ? "?" : boatIn.repr.getItem().getClass().getSimpleName()) + ")",
+                boatWild >= 1 && st.count(uidBoat) == b5 + 1 && st.count(uidPlanks) == q4 - 9);
+        st.withdraw(uidBoat, 1); // restore the ledger for the next run
+        st.deposit(new ItemStack(Blocks.planks, 5));
+
+        // [6] short: no planks at all -> list mode is read-only; execute reports missing; ledger untouched
+        long q6 = st.withdraw(uidPlanks, Long.MAX_VALUE);
+        long t6 = st.count(uidTable);
+        cmd.processCommand(p, new String[]{"craft", uidTable});
+        boolean listReadOnly = st.count(uidTable) == t6 && st.count(uidPlanks) == 0;
+        String miss = carliber.recipe.ReverseRecipeIndex.reverseRecipes(table).get(0).craft(st, 1);
+        check("craft short: list read-only + missing + ledger untouched",
+                listReadOnly && miss != null && miss.startsWith("missing")
+                        && st.count(uidTable) == t6 && st.count(uidPlanks) == 0);
+        while (q6 > 0) { // put the planks back
+            int chunk = (int) Math.min(q6, Integer.MAX_VALUE);
+            st.deposit(new ItemStack(Blocks.planks, chunk));
+            q6 -= chunk;
+        }
+
+        // [7] recursive (P3a, design §4.3): planks drained; with the literal "recursive" argument the table craft
+        //     first makes planks from a log (planks source 0 = 1 log -> 4 planks), then the table:
+        //     log -1, planks back to 0, table +1. [6] without the literal is the cfg-default-off counterpart.
+        String uidLog = StorageData.uidOf(new ItemStack(Blocks.log, 1));
+        String e7 = st.deposit(new ItemStack(Blocks.log, 1));
+        long l7 = st.count(uidLog);
+        long q7 = st.withdraw(uidPlanks, Long.MAX_VALUE);
+        long t7 = st.count(uidTable);
+        cmd.processCommand(p, new String[]{"craft", uidTable, "1", "0", "recursive"});
+        check("craft recursive: 1 log -> 4 planks -> 1 table" + (e7 == null ? "" : " (log deposit: " + e7 + ")"),
+                e7 == null && st.count(uidLog) == l7 - 1 && st.count(uidTable) == t7 + 1 && st.count(uidPlanks) == 0);
+        while (q7 > 0) { // put the planks back
+            int chunk = (int) Math.min(q7, Integer.MAX_VALUE);
+            st.deposit(new ItemStack(Blocks.planks, chunk));
+            q7 -= chunk;
+        }
+
+        // [8] custom edge (P3b, design §4.2): a runtime-registered handwritten edge is craft-only —
+        //     "测试台 | minecraft:cobblestone*3 | minecraft:gravel*2": 3 cobble -> 2 gravel via /carliber craft <uid> 1 <source>,
+        //     never listed by dismantle (reverse); an edge short on its res input reports missing with the ledger untouched
+        carliber.recipe.CustomEdges.register("测试台 | minecraft:cobblestone*3 | minecraft:gravel*2");
+        carliber.recipe.CustomEdges.register("测试资源台 | minecraft:gravel*1, res:xp*7 | minecraft:flint*1");
+        ItemStack gravel = new ItemStack(Blocks.gravel, 1);
+        String uidCobble = StorageData.uidOf(new ItemStack(Blocks.cobblestone, 1));
+        String uidGravel = StorageData.uidOf(gravel);
+        String uidFlint = StorageData.uidOf(new ItemStack(Items.flint, 1));
+        st.deposit(new ItemStack(Blocks.cobblestone, 3));
+        long c8 = st.count(uidCobble);
+        long g8 = st.count(uidGravel);
+        long f8 = st.count(uidFlint);
+        List<carliber.recipe.Recipe> gr = carliber.recipe.ReverseRecipeIndex.reverseRecipes(gravel);
+        List<carliber.recipe.Recipe> fr = carliber.recipe.ReverseRecipeIndex.reverseRecipes(new ItemStack(Items.flint, 1));
+        int gi = -1;
+        int resIdx = -1;
+        for (int i = 0; i < gr.size(); i++) {
+            if (gr.get(i).system.equals("测试台")) gi = i;
+        }
+        for (int i = 0; i < fr.size(); i++) {
+            if (fr.get(i).system.equals("测试资源台")) resIdx = i;
+        }
+        cmd.processCommand(p, new String[]{"craft", uidGravel, "1", String.valueOf(gi)});
+        boolean listed8 = false;
+        for (carliber.recipe.ReverseRecipeIndex.Source s : carliber.recipe.ReverseRecipeIndex.reverse(gravel)) {
+            if (s.source.equals("测试台")) listed8 = true;
+        }
+        check("custom edge: 3 cobble -> 2 gravel, craft-only (source " + gi + ")",
+                gi >= 0 && st.count(uidCobble) == c8 - 3 && st.count(uidGravel) == g8 + 2 && !listed8);
+        long x8 = st.takeRes("xp", Long.MAX_VALUE);
+        String m8 = resIdx < 0 ? "no edge" : fr.get(resIdx).craft(st, 1);
+        check("custom edge res gap: missing + ledger untouched (" + m8 + ")",
+                m8.startsWith("missing") && m8.contains("xp") && st.count(uidGravel) == g8 + 2 && st.count(uidFlint) == f8);
+        st.addRes("xp", x8);
+        st.withdraw(uidGravel, 2);
+
+        // [9] anvil repair edge (P3b): 2x diamond_pickaxe@100 + 17 xp -> 1x diamond_pickaxe@0; a pristine decoy in the ledger
+        //     is never taken (wildcard excludes the product itself); not dismantlable. 17 = 17 xp/level x max(1, 1561/834) levels
+        ItemStack pickNew = new ItemStack(Items.diamond_pickaxe, 1, 0);
+        String uidWorn = StorageData.uidOf(new ItemStack(Items.diamond_pickaxe, 1, 100));
+        String uidNew = StorageData.uidOf(pickNew);
+        st.deposit(new ItemStack(Items.diamond_pickaxe, 1, 100));
+        st.deposit(new ItemStack(Items.diamond_pickaxe, 1, 100));
+        st.deposit(new ItemStack(Items.diamond_pickaxe, 1, 0));
+        long w9 = st.count(uidWorn);
+        long n9 = st.count(uidNew);
+        if (st.countRes("xp") < 17) st.addRes("xp", 17 - st.countRes("xp"));
+        long x9 = st.countRes("xp");
+        List<carliber.recipe.Recipe> pr = carliber.recipe.ReverseRecipeIndex.reverseRecipes(pickNew);
+        int pi = -1;
+        for (int i = 0; i < pr.size(); i++) if (pr.get(i).system.equals("铁砧修复")) pi = i;
+        cmd.processCommand(p, new String[]{"craft", uidNew, "1", String.valueOf(pi)});
+        boolean listed9 = false;
+        for (carliber.recipe.ReverseRecipeIndex.Source s : carliber.recipe.ReverseRecipeIndex.reverse(pickNew)) {
+            if (s.source.equals("铁砧修复")) listed9 = true;
+        }
+        check("anvil repair: 2 worn pickaxes + 17 xp -> 1 pristine, decoy untouched, craft-only (source " + pi + ")",
+                pi >= 0 && st.count(uidWorn) == w9 - 2 && st.count(uidNew) == n9 + 1
+                        && st.countRes("xp") == x9 - 17 && !listed9);
+        st.withdraw(uidNew, 1); // keep the pristine decoy at its pre-[9] count for the next run
+        st.addRes("xp", 17);
+
+        // [10] vanilla brewing (P3b): BFS from the water bottle (potionitem@0) through Item.isPotionIngredient /
+        //      PotionHelper.applyIngredient — potionitem@16 has a "酿造台" source, and the first edge out of potion@0 round-trips:
+        //      potion@0 -1, material -1, output +1
+        boolean brew16 = false;
+        for (carliber.recipe.Recipe r : carliber.recipe.ReverseRecipeIndex.reverseRecipes(new ItemStack(Items.potionitem, 1, 16))) {
+            if (r.system.equals("酿造台")) brew16 = true;
+        }
+        carliber.recipe.Recipe e10 = null;
+        for (carliber.recipe.Recipe r : carliber.recipe.ReverseRecipeIndex.brewingEdges()) {
+            if (r.inputs.get(0).repr.getItemDamage() == 0) { e10 = r; break; }
+        }
+        String d10 = "no edge out of potion@0";
+        boolean ok10 = false;
+        if (e10 != null) {
+            String u0 = StorageData.uidOf(e10.inputs.get(0).repr);
+            String u1 = StorageData.uidOf(e10.inputs.get(1).repr);
+            String u2 = StorageData.uidOf(e10.output);
+            st.deposit(e10.inputs.get(0).repr.copy());
+            st.deposit(e10.inputs.get(1).repr.copy());
+            long a = st.count(u0);
+            long b = st.count(u1);
+            long c = st.count(u2);
+            String r10 = e10.craft(st, 1);
+            ok10 = r10.startsWith("crafted") && st.count(u0) == a - 1 && st.count(u1) == b - 1 && st.count(u2) == c + 1;
+            d10 = u0 + " + " + u1 + " -> " + u2 + ": " + r10;
+        }
+        check("vanilla brewing: potion@16 has a source; " + d10, brew16 && ok10);
+
+        // [11] schematic reader (P3c, design §9.2): a hand-built 3x3x3 stonebrick .schematic (Schematica Alpha NBT, gzipped)
+        //      written to schematics/ reads back as a 27-count bill with nothing skipped
+        String err11 = null;
+        carliber.schematic.SchematicReader.Bill b11 = null;
+        try {
+            carliber.schematic.SchematicReader.write("smoke3",
+                    carliber.schematic.SchematicReader.sample("minecraft:stonebrick", 3, 3, 3));
+            b11 = carliber.schematic.SchematicReader.resolve(carliber.schematic.SchematicReader.read("smoke3"));
+        } catch (Exception e) { err11 = String.valueOf(e); }
+        Item sbItem = Item.getItemFromBlock(Blocks.stonebrick);
+        String uidSB = StorageData.uidOf(new ItemStack(Blocks.stonebrick, 1));
+        check("schematic read: 3x3x3 stonebrick -> need 27" + (err11 == null ? "" : " (" + err11 + ")"),
+                err11 == null && b11 != null && b11.need.size() == 1 && b11.need.get(uidSB).longValue() == 27L
+                        && b11.skipped.isEmpty());
+
+        // [12] schematic stock: storage trimmed to 10 stonebrick -> plain stock hands those 10 (17 short, ledger 0);
+        //      repeating with "recursive" crafts the remaining 17 (5 runs x 4 stone -> 4 stonebrick, vanilla 工作台) and
+        //      hands them: inventory +27 in total, ledger 3 (the 20 - 17 remainder); ledger restored afterwards
+        long q12 = st.withdraw(uidSB, Long.MAX_VALUE);
+        st.deposit(new ItemStack(Blocks.stonebrick, 10));
+        int inv12 = countInInventory(p, sbItem);
+        cmd.processCommand(p, new String[]{"schematic", "stock", "smoke3"});
+        boolean stepA = countInInventory(p, sbItem) - inv12 == 10 && st.count(uidSB) == 0;
+        cmd.processCommand(p, new String[]{"schematic", "stock", "smoke3", "recursive"});
+        check("schematic stock: 10 handed, recursive crafts the 17 short -> inventory 27, ledger 3",
+                stepA && countInInventory(p, sbItem) - inv12 == 27 && st.count(uidSB) == 3);
+        st.withdraw(uidSB, 3);
+        while (q12 > 0) { // put the stone bricks back
+            int chunk = (int) Math.min(q12, Integer.MAX_VALUE);
+            st.deposit(new ItemStack(Blocks.stonebrick, chunk));
+            q12 -= chunk;
+        }
+
+        // [13] resource output (P5): a runtime edge "测试熔炉 | minecraft:cobblestone*1 | res:fluid:water*250" is found by
+        //     /carliber craft fluid:water 2 <source> and lands in the resource ledger; never listed by dismantle
+        carliber.recipe.CustomEdges.register("测试熔炉 | minecraft:cobblestone*1 | res:fluid:water*250");
+        st.deposit(new ItemStack(Blocks.cobblestone, 3));
+        long w13 = st.countRes("fluid:water");
+        long c13 = st.count(uidCobble);
+        List<carliber.recipe.Recipe> wr = carliber.recipe.ReverseRecipeIndex.reverseRecipesRes("fluid:water");
+        int wi = -1;
+        for (int i = 0; i < wr.size(); i++) if (wr.get(i).system.equals("测试熔炉")) wi = i;
+        String diag13 = wr.isEmpty() ? "no source" : StorageData.uidOf(wr.get(0).inputs.get(0).repr) + "/" + wr.get(0).inputs.get(0).repr.getUnlocalizedName();
+        cmd.processCommand(p, new String[]{"craft", "fluid:water", "2", String.valueOf(wi)});
+        boolean listed13 = false;
+        for (carliber.recipe.ReverseRecipeIndex.Source s : carliber.recipe.ReverseRecipeIndex.reverse(new ItemStack(Blocks.cobblestone, 1))) {
+            if (s.source.equals("测试熔炉")) listed13 = true;
+        }
+        check("resource output: craft fluid:water x2 -> ledger +500, cobble -2, craft-only (source " + wi + ", in=" + diag13 + ")",
+                wi == 0 && st.countRes("fluid:water") == w13 + 500 && st.count(uidCobble) == c13 - 2 && !listed13);
+
+        // [14] recursive through a resource input (P5): "测试水桶台 | res:fluid:water*250 | minecraft:paper*1" with the water
+        //      drained — "craft <paper> 1 <source> recursive" first makes 250 water from 1 cobble ([13] edge), then the paper
+        ItemStack paper = new ItemStack(Items.paper, 1);
+        carliber.recipe.CustomEdges.register("测试水桶台 | res:fluid:water*250 | minecraft:paper*1");
+        long w14 = st.takeRes("fluid:water", Long.MAX_VALUE);
+        long c14 = st.count(uidCobble);
+        long p14 = st.count(StorageData.uidOf(paper));
+        List<carliber.recipe.Recipe> pr14 = carliber.recipe.ReverseRecipeIndex.reverseRecipes(paper);
+        int pi14 = -1;
+        for (int i = 0; i < pr14.size(); i++) if (pr14.get(i).system.equals("测试水桶台")) pi14 = i;
+        cmd.processCommand(p, new String[]{"craft", StorageData.uidOf(paper), "1", String.valueOf(pi14), "recursive"});
+        check("recursive resource input: 1 cobble -> 250 water -> 1 paper (source " + pi14 + ")",
+                pi14 >= 0 && st.count(StorageData.uidOf(paper)) == p14 + 1 && st.countRes("fluid:water") == 0
+                        && st.count(uidCobble) == c14 - 1);
+        st.addRes("fluid:water", w14);
+        st.withdraw(StorageData.uidOf(paper), 1);
+        st.deposit(new ItemStack(Blocks.cobblestone, 3)); // what [13]+[14] consumed
+
+        // [15] perf baseline (T517 step 1 — measurement only, logged not asserted): the yardstick for
+        //      the P1 optimisations in doc/optimization-backlog.md. accel = one r=16 covered-box scan
+        //      (33^3 block visits); energy = one transfer pass with 0 vs 100 marks on the same battery TE.
+        int cx = (int) Math.floor(p.posX), cy = (int) p.posY, cz = (int) Math.floor(p.posZ);
+        carliber.value.AccelHub.Mark am = new carliber.value.AccelHub.Mark(0, cx + 40, cy, cz + 40, 16, 4, -1L);
+        java.util.List<int[]> rsink = new java.util.ArrayList<int[]>();
+        for (int i = 0; i < 3; i++) carliber.value.AccelHub.scan(w, am, rsink); // warm chunks + JIT
+        long a0 = System.nanoTime();
+        int AREPS = 20;
+        for (int i = 0; i < AREPS; i++) carliber.value.AccelHub.scan(w, am, rsink);
+        double scanMs = (System.nanoTime() - a0) / 1e6 / AREPS;
+        net.minecraft.block.Block battery = net.minecraft.block.Block.getBlockFromName("carliber:battery");
+        int bx = cx + 2, bz = cz + 2;
+        boolean placed = battery != null && w.setBlock(bx, cy, bz, battery);
+        carliber.value.EnergyMarkHub eh = carliber.value.EnergyMarkHub.get();
+        if (placed && w.getTileEntity(bx, cy, bz) != null && eh != null) {
+            for (int i = 0; i < 20; i++) eh.tick(); // warm the idle path
+            long e0 = System.nanoTime();
+            for (int i = 0; i < 50; i++) eh.tick();
+            double idleUs = (System.nanoTime() - e0) / 1000.0 / 50;
+            int before = eh.marks.size();
+            for (int i = 0; i < 100; i++)
+                eh.marks.add(new carliber.value.EnergyMarkHub.Mark(0, bx, cy, bz, true, false));
+            for (int i = 0; i < 20; i++) eh.tick(); // warm the marked path up too (JIT)
+            long e1 = System.nanoTime();
+            for (int i = 0; i < 50; i++) eh.tick();
+            double markUs = (System.nanoTime() - e1) / 1000.0 / 50;
+            while (eh.marks.size() > before) eh.marks.remove(eh.marks.size() - 1);
+            cpw.mods.fml.common.FMLLog.info("[carliber-smoke] perf: accel scan r=16 (%d blocks) %.3f ms/scan | energy tick %.1f us idle -> %.1f us x100 marks (per-mark %.1f us)",
+                    new Object[]{Integer.valueOf(33 * 33 * 33), Double.valueOf(scanMs), Double.valueOf(idleUs),
+                            Double.valueOf(markUs), Double.valueOf((markUs - idleUs) / 100)});
+        } else {
+            cpw.mods.fml.common.FMLLog.info("[carliber-smoke] perf: accel scan r=16 (%d blocks) %.3f ms/scan | energy part skipped (battery place failed)",
+                    new Object[]{Integer.valueOf(33 * 33 * 33), Double.valueOf(scanMs)});
+        }
+        if (placed) w.setBlockToAir(bx, cy, bz);
+
+        // P1 accel slicing: one r=16 mark through the REAL tick path — a full scan is
+        // 35937 block visits, sliced at 2048/tick, so the per-tick cost stays bounded.
+        int ax = cx + 40, az = cz + 40;
+        w.setBlockToAir(ax, cy, az); // a leftover stone would make setBlock return false (same block+meta)
+        boolean placed2 = w.setBlock(ax, cy, az, net.minecraft.init.Blocks.stone);
+        carliber.value.AccelHub ah = carliber.value.AccelHub.get();
+        if (placed2 && ah != null) {
+            ah.marks.add(am);
+            for (int i = 0; i < 20; i++) ah.tick(); // scan #1 (JIT warm, completes in 18t)
+            am.teCache = null;
+            for (int i = 0; i < 20; i++) ah.tick(); // scan #2 (OSR warm)
+            am.teCache = null;                      // scan #3 = the measured one
+            double worst = 0;
+            int doneAt = -1;
+            long totalNs = 0;
+            for (int i = 0; i < 40; i++) {
+                long pt = System.nanoTime();
+                ah.tick();
+                long d = System.nanoTime() - pt;
+                totalNs += d;
+                double us = d / 1000.0;
+                if (us > worst) worst = us;
+                if (doneAt < 0 && am.teCache != null) doneAt = i + 1;
+            }
+            ah.marks.remove(am);
+            cpw.mods.fml.common.FMLLog.info("[carliber-smoke] perf: accel sliced rescan avg %.1f us/tick over 40 (worst %.1f), first scan done in %d ticks (2048 blocks/tick over 35937 = 18t)",
+                    new Object[]{Double.valueOf(totalNs / 1000.0 / 40), Double.valueOf(worst),
+                            Integer.valueOf(doneAt)});
+        }
+        if (placed2) w.setBlockToAir(ax, cy, az);
+
+        // [16] station V1 (T502): 站视图正向枚举 + 解锁扣料（控制器方块 ×1）+ station 命令分发
+        carliber.station.StationHub shub = carliber.station.StationHub.get();
+        int wbn = carliber.station.StationIndex.recipesFor("工作台").size();
+        int mmmDark = carliber.station.StationIndex.recipesFor("MMM 暗能律令").size();
+        int allEdges = carliber.recipe.ReverseRecipeIndex.allRecipes().size(); // V2 正向枚举（product=null 全匹配）
+        int stations = carliber.station.Station.ALL.size();                    // 静态登记站（动态站按 system 名现用现建）
+        String fuelUid = StorageData.uidOf(new ItemStack(Blocks.furnace, 1));
+        if (st.count(fuelUid) < 1) st.deposit(new ItemStack(Blocks.furnace, 1));
+        long before16 = st.count(fuelUid);
+        cmd.processCommand(p, new String[]{"station", "list"});
+        String unlockMsg = shub == null ? "no hub" : shub.unlock(st, carliber.station.Station.of("furnace"));
+        long after16 = st.count(fuelUid);
+        // 首次解锁扣 1；重跑（已解锁）零变动 —— 不依赖新世界，也不怕世界残留
+        long expectCost = unlockMsg.startsWith("unlocked: ") ? 1L : 0L;
+        check("station: " + stations + " registered, workbench " + wbn + " recipe(s), all edges " + allEdges
+                        + ", MMM dark " + (mmmDark == 0 ? "0 (mod absent)" : String.valueOf(mmmDark))
+                        + "; unlock furnace cost " + expectCost + " (" + unlockMsg + ")",
+                wbn > 0 && allEdges >= wbn && stations >= 18
+                        && shub != null && shub.isUnlocked("熔炉") && after16 == before16 - expectCost);
+
+        adapterChecks();
+    }
+
+    /** Modpack adapter assertions (T489 P2b): mod absent -> skipped, not counted (vanilla dev run stays PASS n FAIL 0);
+     *  mod present -> that mod's FIRST recipe entry must round-trip through ReverseRecipeIndex under its system name. */
+    private void adapterChecks() {
+        // IC2: Recipes.macerator (IMachineRecipeManager).getRecipes(): Map<IRecipeInput, RecipeOutput>
+        try {
+            Object mgr = Class.forName("ic2.api.recipe.Recipes").getField("macerator").get(null);
+            checkAdapter("IC2 打粉机 adapter", outputOf(firstEntry(mgr.getClass().getMethod("getRecipes").invoke(mgr))), "IC2 打粉机");
+        } catch (Throwable t) { absent("IC2 打粉机 adapter", t); }
+        // TE: FurnaceManager.getRecipeList(): RecipeFurnace[]
+        try {
+            Object[] l = (Object[]) Class.forName("cofh.thermalexpansion.util.crafting.FurnaceManager")
+                    .getMethod("getRecipeList").invoke(null);
+            checkAdapter("TE 红石炉 adapter", outputOf(l == null || l.length == 0 ? null : l[0]), "TE 红石炉");
+        } catch (Throwable t) { absent("TE 红石炉 adapter", t); }
+        // EIO: AlloyRecipeManager.getInstance().getRecipes(): List<IManyToOneRecipe>
+        try {
+            Class<?> c = Class.forName("crazypants.enderio.machine.alloy.AlloyRecipeManager");
+            Object inst = c.getMethod("getInstance").invoke(null);
+            checkAdapter("EIO 合金炉 adapter", outputOf(firstEntry(c.getMethod("getRecipes").invoke(inst))), "EIO 合金炉");
+        } catch (Throwable t) { absent("EIO 合金炉 adapter", t); }
+        // AE2: AEApi.instance().registries().inscriber().getRecipes(): Collection
+        //      probe on appeng.core.AppEng — the project ships appeng.api.* stubs for the AE cell bridge
+        try {
+            Class.forName("appeng.core.AppEng");
+            Object api = Class.forName("appeng.api.AEApi").getMethod("instance").invoke(null);
+            Object registries = api.getClass().getMethod("registries").invoke(api);
+            Object inscriber = registries.getClass().getMethod("inscriber").invoke(registries);
+            checkAdapter("AE2 压印器 adapter", outputOf(firstEntry(inscriber.getClass().getMethod("getRecipes").invoke(inscriber))), "AE2 压印器");
+        } catch (Throwable t) { absent("AE2 压印器 adapter", t); }
+        // Botania: BotaniaAPI.manaInfusionRecipes: public static List<RecipeManaInfusion>
+        try {
+            Object recipes = Class.forName("vazkii.botania.api.BotaniaAPI").getField("manaInfusionRecipes").get(null);
+            checkAdapter("Botania 魔力池 adapter", outputOf(firstEntry(recipes)), "Botania 魔力池");
+        } catch (Throwable t) { absent("Botania 魔力池 adapter", t); }
+        // TC: ThaumcraftApi.getCraftingRecipes(): List — 奥术台/坩埚/注魔同一张表;probe the first ShapedArcaneRecipe entry
+        try {
+            List<?> all = (List<?>) Class.forName("thaumcraft.api.ThaumcraftApi").getMethod("getCraftingRecipes").invoke(null);
+            Object first = null;
+            if (all != null) {
+                for (Object r : all) if (r.getClass().getName().equals("thaumcraft.api.crafting.ShapedArcaneRecipe")) { first = r; break; }
+            }
+            checkAdapter("TC 奥术台 adapter", recipeOutputOf(first), "TC 奥术台");
+        } catch (Throwable t) { absent("TC 奥术台 adapter", t); }
+        // Alfheim: AlfheimAPI.INSTANCE.getManaInfuserRecipes(): ArrayList<RecipeManaInfuser extends RecipePetals (getOutput)
+        try {
+            Object inst = Class.forName("alfheim.api.AlfheimAPI").getField("INSTANCE").get(null);
+            checkAdapter("Alfheim 魔力灌注器 adapter",
+                    outputOf(firstEntry(inst.getClass().getMethod("getManaInfuserRecipes").invoke(inst))), "Alfheim 魔力灌注器");
+        } catch (Throwable t) { absent("Alfheim 魔力灌注器 adapter", t); }
+        // Avaritia: ExtremeCraftingManager.getInstance().getRecipeList(): List<IRecipe>
+        try {
+            Object mgr = Class.forName("fox.spiteful.avaritia.crafting.ExtremeCraftingManager").getMethod("getInstance").invoke(null);
+            checkAdapter("Avaritia 极端工作台 adapter",
+                    recipeOutputOf(firstEntry(mgr.getClass().getMethod("getRecipeList").invoke(mgr))), "Avaritia 极端工作台");
+        } catch (Throwable t) { absent("Avaritia 极端工作台 adapter", t); }
+        // ASP: MTRecipeManager.transformerRecipes: public static List<MTRecipeRecord>(public outputStack)
+        try {
+            Object rec = firstEntry(Class.forName("advsolar.utils.MTRecipeManager").getField("transformerRecipes").get(null));
+            checkAdapter("ASP 分子重组仪 adapter",
+                    rec == null ? null : (ItemStack) rec.getClass().getField("outputStack").get(rec), "ASP 分子重组仪");
+        } catch (Throwable t) { absent("ASP 分子重组仪 adapter", t); }
+        // MMM (P4): utils.TileEntityCore.tiles (BlockTileEntityBase{TileName, recipe: List<RecipeOre>}) — first machine with a recipe
+        try {
+            List<?> tiles = (List<?>) Class.forName("project.studio.manametalmod.utils.TileEntityCore").getField("tiles").get(null);
+            ItemStack mmmOut = null;
+            for (Object blk : tiles) {
+                List<?> rs = (List<?>) blk.getClass().getField("recipe").get(blk);
+                if (rs != null && !rs.isEmpty()) {
+                    mmmOut = (ItemStack) rs.get(0).getClass().getMethod("getOut").invoke(rs.get(0));
+                    break;
+                }
+            }
+            checkAdapter("MMM 通用机器 adapter", mmmOut, "MMM ");
+        } catch (Throwable t) { absent("MMM 通用机器 adapter", t); }
+        // MMM NPC 商店(直购): NpcSuiteHumanMale/Female → storesList → Icommodity{getItem,getPrice},同 uid 取最低价
+        try {
+            Class.forName("project.studio.manametalmod.ManaMetalAPI"); // dev 缺席→absent(mod absent)
+            int n = carliber.mm.NpcShopIndex.size();
+            if (n <= 0) check("MMM NPC 商店目录 (catalog empty)", false);
+            else {
+                carliber.mm.NpcShopIndex.Entry e = carliber.mm.NpcShopIndex.page(0, 1).get(0);
+                check("MMM NPC 商店目录: " + n + " item(s), lowest e.g. " + e.uid + " @" + e.price, e.price > 0);
+            }
+        } catch (Throwable t) { absent("MMM NPC 商店目录", t); }
+        // Mek: RecipeHandler$Recipe.values()[i].get(): HashMap -> MachineRecipe.recipeOutput(ItemStackOutput).output (first non-empty enum)
+        try {
+            Class<?> en = Class.forName("mekanism.common.recipe.RecipeHandler$Recipe");
+            Object[] vals = (Object[]) en.getMethod("values").invoke(null);
+            ItemStack out = null;
+            for (int i = 0; out == null && i < vals.length; i++) {
+                Object machine = firstEntry(vals[i].getClass().getMethod("get").invoke(vals[i]));
+                if (machine != null) out = outputOf(machine.getClass().getField("recipeOutput").get(machine));
+            }
+            checkAdapter("Mek adapter", out, "Mek ");
+        } catch (Throwable t) { absent("Mek adapter", t); }
+    }
+
+    /** system 以空格结尾 = 前缀匹配(如 "Mek "),否则精确。 */
+    private void checkAdapter(String name, ItemStack out, String system) {
+        if (out == null) { check(name + " (no ItemStack output on first entry)", false); return; }
+        boolean hit = false;
+        List<carliber.recipe.Recipe> rs = carliber.recipe.ReverseRecipeIndex.reverseRecipes(out);
+        for (carliber.recipe.Recipe r : rs) {
+            if (system.endsWith(" ") ? r.system.startsWith(system) : r.system.equals(system)) { hit = true; break; }
+        }
+        check(name + " [" + out.getUnlocalizedName() + " -> " + rs.size() + " source(s)]", hit);
+    }
+
+    /** Mod absent = skip (not counted); any other probe failure = real FAIL. */
+    private void absent(String name, Throwable t) {
+        boolean missing = t instanceof ClassNotFoundException || t instanceof NoClassDefFoundError;
+        if (missing) {
+            cpw.mods.fml.common.FMLLog.info("[carliber-smoke]   skip " + name + " (mod absent)", new Object[0]);
+        } else {
+            check(name + " (probe threw " + t.getClass().getSimpleName() + ": " + t.getMessage() + ")", false);
+        }
+    }
+
+    private static Object firstEntry(Object c) {
+        if (c instanceof Object[]) { Object[] a = (Object[]) c; return a.length == 0 ? null : a[0]; }
+        if (c instanceof Map) { for (Object v : ((Map<?, ?>) c).values()) return v; return null; }
+        if (c instanceof Collection) { for (Object v : (Collection<?>) c) return v; return null; }
+        return null;
+    }
+
+    /** IRecipe entry -> getRecipeOutput() (outputOf only knows getOutput/getPrimaryOutput; TC/Avaritia entries go through the interface). */
+    private static ItemStack recipeOutputOf(Object entry) {
+        return entry instanceof net.minecraft.item.crafting.IRecipe
+                ? ((net.minecraft.item.crafting.IRecipe) entry).getRecipeOutput() : null;
+    }
+
+    /** Entry -> primary ItemStack output: getter getPrimaryOutput/getOutput, else public field output/items[0]. */
+    private static ItemStack outputOf(Object entry) throws Exception {
+        if (entry == null) return null;
+        String[] getters = { "getPrimaryOutput", "getOutput" };
+        for (int i = 0; i < getters.length; i++) {
+            try {
+                Object o = entry.getClass().getMethod(getters[i]).invoke(entry);
+                if (o instanceof ItemStack) return (ItemStack) o;
+            } catch (NoSuchMethodException e) { /* next */ }
+        }
+        String[] fields = { "output", "items" };
+        for (int i = 0; i < fields.length; i++) {
+            try {
+                Object o = entry.getClass().getField(fields[i]).get(entry);
+                if (o instanceof ItemStack) return (ItemStack) o;
+                if (o instanceof List && !((List<?>) o).isEmpty() && ((List<?>) o).get(0) instanceof ItemStack) {
+                    return (ItemStack) ((List<?>) o).get(0);
+                }
+            } catch (NoSuchFieldException e) { /* next */ }
+        }
+        return null;
+    }
+
+    private static int countInInventory(FakePlayer p, Item item) {
+        int n = 0;
+        for (int i = 0; i < p.inventory.mainInventory.length; i++) {
+            ItemStack s = p.inventory.mainInventory[i];
+            if (s != null && s.getItem() == item) n += s.stackSize;
+        }
+        return n;
+    }
+
+    private void check(String name, boolean ok) {
+        if (ok) {
+            pass++;
+            cpw.mods.fml.common.FMLLog.info("[carliber-smoke]   ok   " + name, new Object[0]);
+        } else {
+            fail++;
+            cpw.mods.fml.common.FMLLog.severe("[carliber-smoke]   FAIL " + name, new Object[0]);
+        }
+    }
+}

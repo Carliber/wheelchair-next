@@ -3,14 +3,14 @@
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const SRC = path.join(ROOT, 'src/compat/java/wheelchair/compat');
+const SRC = path.join(ROOT, 'src/compat/java/carliber/compat');
 
 const fail = new Set(
   fs.readFileSync(path.join(ROOT, 'ref/compat-fail-list.txt'), 'utf8')
     .split('\n').map(s => s.trim()).filter(Boolean)
     .map(s => s.replace(/\\/g, '/'))
 );
-const VAN = ['net.minecraft.', 'org.spongepowered.', 'java.', 'wheelchair.', 'cpw.mods.', 'net.minecraftforge.', 'org.lwjgl.'];
+const VAN = ['net.minecraft.', 'org.spongepowered.', 'java.', 'carliber.', 'cpw.mods.', 'net.minecraftforge.', 'org.lwjgl.'];
 
 const files = [];
 (function w(d) {
@@ -22,31 +22,32 @@ const files = [];
 
 const early = [], late = [];
 for (const p of files) {
-  if (fail.has(p.replace(/\\/g, '/'))) continue;
+  // fail-list 里存的是相对 ROOT 的路径
+  if (fail.has(path.relative(ROOT, p).replace(/\\/g, '/'))) continue;
   const src = fs.readFileSync(p, 'utf8');
   if (!/@Mixin/.test(src)) continue;
   const external = [...src.matchAll(/^import ([\w.]+);/gm)].some(m => !VAN.some(v => m[1].trim().startsWith(v)));
   // declared package from the package line (physical path has an infinistack segment)
   const pkgm = /^package ([\w.]+);/m.exec(src);
   const pkg = pkgm ? pkgm[1] : '';
-  const rel = pkg.replace(/^wheelchair\.compat\./, '') + '.' + p.split('/').pop().replace(/\.java$/, '');
+  const rel = pkg.replace(/^carliber\.compat\./, '') + '.' + p.split('/').pop().replace(/\.java$/, '');
   const isClient = /\/client\//.test(p) || /Client|NEI|Render|Font/.test(p.split('/').pop()) || rel.startsWith('client.');
   (external ? late : early).push({ rel: rel.replace(/^mixins\./, ''), isClient });
 }
 
 const base = {
   required: true, minVersion: '0.4.10',
-  package: 'wheelchair.compat.mixins',
-  plugin: 'wheelchair.mixin.WheelchairMixinPlugin',
+  package: 'carliber.compat.mixins',
+  plugin: 'carliber.mixin.CarliberMixinPlugin',
   target: '1.7.10', compatibilityLevel: 'JAVA_8',
 };
 const earlyJson = { ...base, mixins: early.filter(e => !e.isClient).map(e => e.rel), client: early.filter(e => e.isClient).map(e => e.rel) };
-const lateJson = { required: true, minVersion: '0.7.11', package: 'wheelchair.compat.mixins', compatibilityLevel: 'JAVA_8' };
-fs.writeFileSync(path.join(ROOT, 'src/main/resources/mixins.wheelchair.compat.json'), JSON.stringify(earlyJson, null, 2));
-fs.writeFileSync(path.join(ROOT, 'src/main/resources/mixins.wheelchair.compat.late.json'), JSON.stringify(lateJson, null, 2));
+const lateJson = { required: true, minVersion: '0.7.11', package: 'carliber.compat.mixins', compatibilityLevel: 'JAVA_8' };
+fs.writeFileSync(path.join(ROOT, 'src/main/resources/mixins.carliber.compat.json'), JSON.stringify(earlyJson, null, 2));
+fs.writeFileSync(path.join(ROOT, 'src/main/resources/mixins.carliber.compat.late.json'), JSON.stringify(lateJson, null, 2));
 
 const arr = late.map(e => '"' + e.rel + '"').join(',\n            ');
-const loader = `package wheelchair;
+const loader = `package carliber;
 
 import com.gtnewhorizon.gtnhmixins.LateMixin;
 import com.gtnewhorizon.gtnhmixins.ILateMixinLoader;
@@ -70,7 +71,7 @@ public class CompatLateMixin implements ILateMixinLoader {
 
     @Override
     public String getMixinConfig() {
-        return "mixins.wheelchair.compat.late.json";
+        return "mixins.carliber.compat.late.json";
     }
 
     @Override
@@ -80,5 +81,5 @@ public class CompatLateMixin implements ILateMixinLoader {
     }
 }
 `;
-fs.writeFileSync(path.join(ROOT, 'src/compat/java/wheelchair/CompatLateMixin.java'), loader);
+fs.writeFileSync(path.join(ROOT, 'src/compat/java/carliber/CompatLateMixin.java'), loader);
 console.log('early:', earlyJson.mixins.length + earlyJson.client.length, 'late:', late.length);

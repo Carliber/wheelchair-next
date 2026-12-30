@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>遥控器贴图候选 v2 · 16×16(按 1.7.10 真贴图规律重画)</title>
+<style>
+  body{background:#17171c;color:#d8d8e0;font-family:-apple-system,"PingFang SC",sans-serif;margin:0;padding:24px;}
+  h1{font-size:20px;margin:0 0 4px;} .sub{color:#8a8a96;font-size:13px;margin-bottom:16px;}
+  h2{font-size:15px;color:#4fd8c8;margin:24px 0 8px;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;}
+  .card{background:#202028;border:1px solid #33333e;border-radius:10px;padding:14px;}
+  .card h3{font-size:14px;margin:0 0 2px;color:#f0f0f4;}
+  .card p{font-size:12px;color:#9a9aa6;margin:0 0 10px;min-height:30px;}
+  .row{display:flex;gap:14px;align-items:flex-start;}
+  .zoom{image-rendering:pixelated;background:
+    repeating-conic-gradient(#2a2a34 0% 25%, #1e1e26 0% 50%) 0 0/20px 20px;
+    border:1px solid #3a3a46;border-radius:4px;}
+  .ref{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start;}
+  .ref .item{text-align:center;}
+  .ref img{image-rendering:pixelated;width:160px;height:160px;background:
+    repeating-conic-gradient(#2a2a34 0% 25%, #1e1e26 0% 50%) 0 0/20px 20px;border:1px solid #3a3a46;border-radius:4px;}
+  .ref .cap{font-size:12px;color:#9a9aa6;margin-top:6px;max-width:180px;}
+  .notes{background:#202028;border:1px solid #33333e;border-radius:10px;padding:14px 18px;font-size:13px;line-height:1.8;color:#b8b8c4;}
+  .notes b{color:#4fd8c8;}
+  .bad{color:#e05a5a;} .good{color:#2ecc71;}
+</style>
+</head>
+<body>
+<h1>遥控器贴图候选 v2 · 16×16</h1>
+<div class="sub">按整合包真贴图规律重画:单色机身+1-2 重点色+大留白 · 棋盘格=透明</div>
+
+<h2>参考对照(整合包真实贴图)</h2>
+<div class="ref">
+  <div class="item"><img src="file:///tmp/remote-ref/itemRemote.png"><div class="cap"><b style="color:#4fd8c8">IC2 遥控器(直系先例)</b><br>117/256 像素=大量留白;黑平涂仅 22 色;天线 1px;唯一红钮 2×2。竖直姿势。</div></div>
+  <div class="item"><img src="file:///tmp/remote-ref/yetaWrench.png"><div class="cap"><b style="color:#4fd8c8">EIO 万能扳手</b><br>斜 45° 工具标准姿势;黑+深灰双层描边;渐变 140 色。</div></div>
+  <div class="item"><img src="file:///tmp/remote-ref/Configurator.png"><div class="cap"><b style="color:#4fd8c8">Mek 配置器</b><br>斜 45°;白亮机身渐变风;单蓝芯。</div></div>
+</div>
+
+<div class="notes" style="margin-top:14px;">
+  <b>v1 丑的根因(数据实证):</b><br>
+  <span class="bad">✗</span> 机身 10px 宽=占画布 42%,塞满;IC2 真品仅 6px 宽<br>
+  <span class="bad">✗</span> 彩虹按钮(红黄蓝绿青紫全上);真品是<span class="good">单色机身+1 个重点色</span><br>
+  <span class="bad">✗</span> 全贴满 24 行;真品 <span class="good">117/256=46% 覆盖,大量留白</span><br>
+  <b>结论:竖直设备姿势(非工具斜放),机身 6-7px,减色到 3-4 色,留白 50%+
+</div>
+
+<h2>新候选(16×16,全部竖直设备姿势)</h2>
+<div class="grid" id="grid"></div>
+<script>
+const PAL={
+ K:'#16161c',D:'#3a3a44',G:'#565662',L:'#7c7c8a',W:'#e8e8ee',
+ R:'#d64541',O:'#e67e22',Y:'#f1c40f',N:'#2ecc71',B:'#3f8fdc',
+ C:'#45d8c8',P:'#9b59b6',S:'#0e1218',T:'#4fd8c8',Q:'#c0392b',
+};
+
+// A:IC2 血统直系——深灰机身+单红钮+侧状态灯
+const A=[
+"................",
+".......K........",
+".......K........",
+".......K........",
+"....KKKKKKK.....",
+"....KDDDDDK.....",
+"....KDRRRDK.....",
+"....KDRRRDK.....",
+"....KDDDDDK.....",
+"....KDGDGDK.....",
+"....KDDDDDK.....",
+"....KDDDDDK.....",
+"....KKKKKKK.....",
+"................",
+"................",
+"................",
+];
+
+// B:双钮竖排——红(激活)+绿(模式),白高光列
+const B=[
+"................",
+"......K.........",
+"......K.........",
+"......K.........",
+"....KKKKKKK.....",
+"....KDDDDDK.....",
+"....KWRRRDK.....",
+"....KDRRRDK.....",
+"....KDDDDDK.....",
+"....KDNNNDK.....",
+"....KDNNNDK.....",
+"....KDLDDDK.....",
+"....KKKKKKK.....",
+"................",
+"................",
+"................",
+];
+
+// C:小屏版——上半青屏(显示"转"余额的具象)+下半红钮
+const C=[
+"................",
+"....KKKKKKK.....",
+"....KDDDDDK.....",
+"....KKKKKKK.....",
+"....KSSSSSK.....",
+"....KSTTTSK.....",
+"....KSSSSSK.....",
+"....KKKKKKK.....",
+"....KDDDDDK.....",
+"....KDRRRDK.....",
+"....KDRRRDK.....",
+"....KDDDDDK.....",
+"....KKKKKKK.....",
+"................",
+"................",
+"................",
+];
+
+// D:白机身流(Mek Configurator 血统)——白机身+轮椅红主钮+双红状态灯
+const D=[
+"................",
+"......K.........",
+"......K.........",
+"......K.........",
+"....KKKKKKK.....",
+"....KWWWWWK.....",
+"....KWQQQWK.....",
+"....KWQQQWK.....",
+"....KWWWWWK.....",
+"....KWRWRWK.....",
+"....KWWWWWK.....",
+"....KWWWWWK.....",
+"....KKKKKKK.....",
+"................",
+"................",
+"................",
+];
+
+// E:对角工具流(扳手同姿势,斜 45°+顶部红外头)
+const E=[
+"................",
+"...........KK...",
+"..........KRRK..",
+".........KRRKK..",
+"........KDDKK...",
+".......KDDK.....",
+"......KDDRK.....",
+".....KDDRK......",
+"....KDDRK.......",
+"...KDDK.........",
+"..KDDK..........",
+".KDDK...........",
+".KKK............",
+"................",
+"................",
+"................",
+];
+
+const CANDS=[
+ {id:'A',name:'IC2 直系·单红钮',desc:'几乎复刻 IC2 itemRemote 的构图:天线+黑机身+2×2 红钮,加两颗绿色状态灯点。最融合、最"原版 mod"的一档。',px:A},
+ {id:'B',name:'双钮·红激活绿模式',desc:'机身同 A,钮改为红(激活)上绿(循环模式)双钮,白高光列提亮。语义比 A 多一层。',px:B},
+ {id:'C',name:'小屏版·青屏红钮',desc:'上半 2×1 青色小屏(具象化"显示转余额"),下半红钮。屏幕是"设备感"的关键件。',px:C},
+ {id:'D',name:'白机身·轮椅红',desc:'Mek Configurator 白机身血统,主钮用轮椅深红 Q+双状态灯。白机身在深色 GUI 里跳脱醒目。',px:D},
+ {id:'E',name:'对角工具流',desc:'扳手同款斜 45° 姿势,顶部红红外头,对角排钮。设备斜放少见,但和全包工具剪影统一。',px:E},
+];
+
+function draw(cv,px,scale){
+  if(px.length!==16){cv.style.outline='2px solid red';console.error('rows!=16');}
+  px.forEach((r,i)=>{if(r.length!==16){cv.style.outline='2px solid red';console.error('row'+i+' len='+r.length);}});
+  cv.width=16*scale;cv.height=16*scale;
+  const ctx=cv.getContext('2d');
+  px.forEach((row,y)=>{
+    for(let x=0;x<row.length;x++){
+      const ch=row[x];
+      if(ch!=='.'&&PAL[ch]){ctx.fillStyle=PAL[ch];ctx.fillRect(x*scale,y*scale,scale,scale);}
+    }
+  });
+}
+
+const grid=document.getElementById('grid');
+CANDS.forEach(c=>{
+  const card=document.createElement('div');card.className='card';
+  const eff=c.px.join('').split('').filter(ch=>ch!=='.').length;
+  card.innerHTML=`<h3>${c.id} · ${c.name}</h3><p>${c.desc}</p>
+    <div class="row"><canvas class="zoom"></canvas>
+    <div><canvas style="width:16px;height:16px;image-rendering:pixelated;"></canvas><br>
+    <span style="font-size:11px;color:#6a6a78;">有效像素 ${eff}/256<br>覆盖 ${Math.round(eff/2.56)}%</span></div></div>`;
+  grid.appendChild(card);
+  draw(card.querySelectorAll('canvas')[0],c.px,12);
+  draw(card.querySelectorAll('canvas')[1],c.px,1);
+});
+</script>
+</body>
+</html>
