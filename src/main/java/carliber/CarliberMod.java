@@ -57,6 +57,8 @@ public class CarliberMod {
     public static int facilityCap = 64;
     /** mob store: per-line captive NBT snapshot ceiling (default 65536; loud rejection, MAX_VALUE = unlimited) */
     public static int mobSnapshotCap = 65536;
+    /** virtual fish pool: eggs needed per grown fish (default 5) */
+    public static int fishEggsPerFish = 5;
     /** craft: recursive sub-crafting default (design doc doc/craft-design.md §4.3); the per-command literal "recursive" turns it on regardless */
     public static boolean craftRecursive = false;
     /** craft: built-in handwritten edges (AE2 charger / fluix crystal / crystal seed growth); cfg craft.custom lines load regardless */
@@ -94,6 +96,8 @@ public class CarliberMod {
                 "Virtual facility growth-stock cap (S upper bound)").getInt());
         mobSnapshotCap = cfg.get("facility", "mobSnapshotCap", 65536,
                 "Per-line NBT snapshot ceiling for captured mobs (loud rejection beyond; Integer.MAX_VALUE = unlimited)").getInt();
+        fishEggsPerFish = Math.max(1, cfg.get("facility", "fishEggsPerFish", 5,
+                "Virtual fish pool: fish eggs needed to grow one fish (MMM pool semantics, pure counter)").getInt());
         craftRecursive = cfg.get("craft", "recursive", false,
                 "Craft: when an input is short, recursively craft it from its own source-0 recipe first (depth<=4, nodes<=256); the literal argument 'recursive' turns it on per command").getBoolean(false);
         craftCustomDefaults = cfg.get("craft", "customDefaults", true,
@@ -104,10 +108,9 @@ public class CarliberMod {
               + " res:<key>[*n] resource ledger (mana, xp, aspect:<tag>)\n"
               + "output must be an item token; *n = per-run amount (default 1). Craft-only, never dismantled."
               + " Lines starting with # are comments").getStringList(); // 不走 cfg.getStringList:它在此 Forge 写出 custom { S:craft } 段名对调(2026-12-28 实测)
-        carliber.value.AccelHub.setDeny(cfg.get("accel", "deny", new String[]{"carliber:battery"},
-                "Acceleration marks never extra-tick these blocks (one block registry name per line,\n"
-              + "e.g. carliber:battery). Keep energy-transfer blocks here: extra ticks amplify their own loop.\n"
-              + "carliber:battery is always denied even if removed from this list; '#' lines are comments").getStringList());
+        carliber.value.AccelHub.setDeny(cfg.get("accel", "deny", new String[0],
+                "Acceleration marks never extra-tick these blocks (one block registry name per line).\n"
+              + "Keep energy-transfer blocks here: extra ticks amplify their own loop; '#' lines are comments").getStringList());
         if (cfg.hasChanged()) cfg.save();
 
         proxy.preInit(); // client: keybind O + task queue
@@ -123,14 +126,8 @@ public class CarliberMod {
         carliber.item.ItemStaff staff = new carliber.item.ItemStaff();
         carliber.item.ItemStaff.STAFF = staff;
         cpw.mods.fml.common.registry.GameRegistry.registerItem(staff, "staff");
-        // energy node: the storage-pool battery only (the infinite test generator and
-        // the energy-trash sink were test-only blocks, removed 2026-12-29)
-        cpw.mods.fml.common.registry.GameRegistry.registerBlock(
-                new carliber.block.BlockBattery(), "battery");
-        // TE mapping — WITHOUT this FML's writeToNBT hook throws "missing a mapping"
-        // on chunk save
-        cpw.mods.fml.common.registry.GameRegistry.registerTileEntity(
-                carliber.block.BlockBattery.TileBattery.class, "carliber:battery");
+        // no energy block: the pool is fed/pulled by staff marks only (battery removed
+        // 2026-12-30 — the mark engine already does both directions per machine)
         network = NetworkRegistry.INSTANCE.newSimpleChannel(MODID);
         network.registerMessage(PacketOpenTerminal.Handler.class, PacketOpenTerminal.class, 0, Side.SERVER);
         network.registerMessage(PacketStorageAction.Handler.class, PacketStorageAction.class, 1, Side.SERVER);

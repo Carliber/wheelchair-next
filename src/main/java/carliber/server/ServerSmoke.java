@@ -331,7 +331,8 @@ public final class ServerSmoke {
 
         // [15] perf baseline (T517 step 1 — measurement only, logged not asserted): the yardstick for
         //      the P1 optimisations in doc/optimization-backlog.md. accel = one r=16 covered-box scan
-        //      (33^3 block visits); energy = one transfer pass with 0 vs 100 marks on the same battery TE.
+        //      (33^3 block visits). The energy half measured the battery TE; that block was removed
+        //      2026-12-30, so only the accel scan number remains.
         int cx = (int) Math.floor(p.posX), cy = (int) p.posY, cz = (int) Math.floor(p.posZ);
         carliber.value.AccelHub.Mark am = new carliber.value.AccelHub.Mark(0, cx + 40, cy, cz + 40, 16, 4, -1L);
         java.util.List<int[]> rsink = new java.util.ArrayList<int[]>();
@@ -340,31 +341,8 @@ public final class ServerSmoke {
         int AREPS = 20;
         for (int i = 0; i < AREPS; i++) carliber.value.AccelHub.scan(w, am, rsink);
         double scanMs = (System.nanoTime() - a0) / 1e6 / AREPS;
-        net.minecraft.block.Block battery = net.minecraft.block.Block.getBlockFromName("carliber:battery");
-        int bx = cx + 2, bz = cz + 2;
-        boolean placed = battery != null && w.setBlock(bx, cy, bz, battery);
-        carliber.value.EnergyMarkHub eh = carliber.value.EnergyMarkHub.get();
-        if (placed && w.getTileEntity(bx, cy, bz) != null && eh != null) {
-            for (int i = 0; i < 20; i++) eh.tick(); // warm the idle path
-            long e0 = System.nanoTime();
-            for (int i = 0; i < 50; i++) eh.tick();
-            double idleUs = (System.nanoTime() - e0) / 1000.0 / 50;
-            int before = eh.marks.size();
-            for (int i = 0; i < 100; i++)
-                eh.marks.add(new carliber.value.EnergyMarkHub.Mark(0, bx, cy, bz, true, false));
-            for (int i = 0; i < 20; i++) eh.tick(); // warm the marked path up too (JIT)
-            long e1 = System.nanoTime();
-            for (int i = 0; i < 50; i++) eh.tick();
-            double markUs = (System.nanoTime() - e1) / 1000.0 / 50;
-            while (eh.marks.size() > before) eh.marks.remove(eh.marks.size() - 1);
-            cpw.mods.fml.common.FMLLog.info("[carliber-smoke] perf: accel scan r=16 (%d blocks) %.3f ms/scan | energy tick %.1f us idle -> %.1f us x100 marks (per-mark %.1f us)",
-                    new Object[]{Integer.valueOf(33 * 33 * 33), Double.valueOf(scanMs), Double.valueOf(idleUs),
-                            Double.valueOf(markUs), Double.valueOf((markUs - idleUs) / 100)});
-        } else {
-            cpw.mods.fml.common.FMLLog.info("[carliber-smoke] perf: accel scan r=16 (%d blocks) %.3f ms/scan | energy part skipped (battery place failed)",
-                    new Object[]{Integer.valueOf(33 * 33 * 33), Double.valueOf(scanMs)});
-        }
-        if (placed) w.setBlockToAir(bx, cy, bz);
+        cpw.mods.fml.common.FMLLog.info("[carliber-smoke] perf: accel scan r=16 (%d blocks) %.3f ms/scan",
+                new Object[]{Integer.valueOf(33 * 33 * 33), Double.valueOf(scanMs)});
 
         // P1 accel slicing: one r=16 mark through the REAL tick path — a full scan is
         // 35937 block visits, sliced at 2048/tick, so the per-tick cost stays bounded.
@@ -423,6 +401,29 @@ public final class ServerSmoke {
         boolean lockedAfter = shub != null && shub.isUnlocked("MMM 暗能律令");
         check("station: mod-absent station is not unlockable and stays silent (before=" + lockedBefore
                         + " after=" + lockedAfter + ")", lockedBefore == lockedAfter && mmmDark == 0);
+
+        // [18] fishing facility — vanilla rod must really settle (Forge FishingHooks, no mod needed);
+        //      a MMM rod must refuse loudly while Magic Metal is absent (no silent empty line)
+        carliber.value.FacilityLine.Template ft = new carliber.value.FacilityLine.Template();
+        carliber.value.FacilityLine fline = new carliber.value.FacilityLine();
+        String ferr = carliber.facility.FacilitySampler.resolveFishRod(new ItemStack(net.minecraft.init.Items.fishing_rod), null, ft);
+        fline.type = "fish";
+        fline.subject = "minecraft:fishing_rod@0";
+        fline.form = carliber.value.FacilityLine.FORM_FISH;
+        fline.tpl = ft;
+        java.util.List<ItemStack> fishOut = new java.util.ArrayList<ItemStack>();
+        for (int i = 0; i < 20; i++) carliber.facility.FacilitySampler.settle(fline, fishOut);
+        check("facility fish: vanilla rod settles " + fishOut.size() + "/20 casts"
+                        + (fishOut.isEmpty() ? "" : " (e.g. " + fishOut.get(0).getUnlocalizedName() + ")") + " err=" + ferr,
+                ferr == null && !fishOut.isEmpty());
+        // 非鱼竿必须拒（拿石头当竿）
+        carliber.value.FacilityLine.Template nt = new carliber.value.FacilityLine.Template();
+        String nerr = carliber.facility.FacilitySampler.resolveFishRod(new ItemStack(net.minecraft.init.Items.stick), null, nt);
+        check("facility fish: non-rod rejected (" + nerr + ")", nerr != null);
+        // 鱼池：mod 缺席时鱼饵不可识别 → 拒建行（不静默）
+        carliber.value.FacilityLine.Template pt = new carliber.value.FacilityLine.Template();
+        String perr = carliber.facility.FacilitySampler.resolveFishPool(new ItemStack(net.minecraft.init.Items.stick), pt);
+        check("facility fishpool: non-bait rejected without Magic Metal (" + perr + ")", perr != null);
 
         adapterChecks();
     }

@@ -483,6 +483,14 @@ public final class FacilitySampler {
     /** 一株一轮结算，产出塞进 out（真掷，不使用期望值）。mob = 沙箱击杀一个个体 */
     public static void settle(FacilityLine line, List<ItemStack> out) {
         FacilityLine.Template t = line.tpl;
+        if (t.fishBait) {
+            settleFishPool(line, t, out);
+            return;
+        }
+        if (t.fish) {
+            settleFish(t, out);
+            return;
+        }
         if (t.mob) {
             if (t.mobName != null) killOne(t.mobName, t, out);
             return;
@@ -491,6 +499,243 @@ public final class FacilitySampler {
         else if (t.graft) settleGraft(t, out);
         else if (t.flowerLike) settleFlower(t, out);
         else settleCrop(t, out);
+    }
+
+    /**
+     * 钓鱼形态（FORM_FISH）：一次调用 = 一次抛竿的收获。
+     *
+     * 原版：直接调 Forge 公共 API `FishingHooks.getRandomFishable(rand, f, luck, lure)`
+     * （forgeBin 字节码实证：`EntityFishHook.func_146033_f` 就是这一句；三张权重表是
+     * `EntityFishHook.field_146039_d/e/f`，其它 mod 可用 addFish/addJunk/addTreasure 增删，
+     * 所以读 API 而不读表 = 自动跟随整合包改写）。luck/lure 传 0：虚拟设施没有竿，不计附魔。
+     *
+     * 魔法金属：`ManaMetalAPI.FishingList: List<FishPrey>`（public static，`EntityFishHookMana.getFishPrey`
+     * 实证就是按 weight 从中抽）。这里只按 weight 抽，不看 `minPower`/`minLV`/`water` 门槛
+     * （虚拟钓鱼不持竿、无水域、不读玩家技能；作弊向口径）。
+     */
+    private static void settleFish(FacilityLine.Template t, List<ItemStack> out) {
+        if (t.fishMmm) settleFishMmm(t, out);
+        else settleFishVanilla(out);
+    }
+
+    private static void settleFishVanilla(List<ItemStack> out) {
+        ItemStack s = net.minecraftforge.common.FishingHooks.getRandomFishable(RAND, RAND.nextFloat(), 0, 0);
+        if (s != null && s.getItem() != null) out.add(s);
+    }
+
+    /** MMM 钓鱼：只抽「水域匹配 + 竿力度够」的 FishPrey，再按 weight 掷。 */
+    private static void settleFishMmm(FacilityLine.Template t, List<ItemStack> out) {
+        List<?> list = mmmFishList();
+        if (list == null) return; // mod 缺席
+        int n = list.size();
+        int[] w = new int[n];
+        for (int i = 0; i < n; i++) {
+            Object prey = list.get(i);
+            if (!waterMatches(prey, t.fishWater) || !powerMatches(prey, t.fishPower)) continue;
+            Object wt = fieldOf(prey, "weight");
+            w[i] = wt instanceof Number ? Math.max(0, ((Number) wt).intValue()) : 0;
+        }
+        int total = FishWeight.sum(w);
+        if (total <= 0) return;
+        int idx = FishWeight.pick(w, RAND.nextInt(total));
+        if (idx < 0) return;
+        Object fish = fieldOf(list.get(idx), "fish");
+        if (fish instanceof ItemStack) {
+            ItemStack s = (ItemStack) fish;
+            if (s.getItem() != null) out.add(s.copy());
+        }
+    }
+
+    /** FishPrey.water 与选中水域名相等匹配；选中 any / 空 = 全放行（原版竿）。 */
+    private static boolean waterMatches(Object prey, String water) {
+        if (water == null || water.length() == 0 || "any".equalsIgnoreCase(water)) return true;
+        Object w = fieldOf(prey, "water");
+        return w instanceof Enum && ((Enum<?>) w).name().equalsIgnoreCase(water);
+    }
+
+    /** FishPrey.minPower <= 竿力度。 */
+    private static boolean powerMatches(Object prey, int power) {
+        Object mp = fieldOf(prey, "minPower");
+        int need = mp instanceof Number ? ((Number) mp).intValue() : 0;
+        return need <= power;
+    }
+
+    private static List<?> mmmFishList() {
+        try {
+            Object v = Class.forName("project.studio.manametalmod.ManaMetalAPI").getField("FishingList").get(null);
+            return v instanceof List ? (List<?>) v : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** MMM 竿识别：按接口 project.studio.manametalmod.api.IFishIngRod（mod 缺席恒 false）。 */
+    public static boolean isMmmRod(Item item) {
+        if (item == null) return false;
+        try {
+            return Class.forName("project.studio.manametalmod.api.IFishIngRod").isInstance(item);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** MMM 竿的 FishPower（public float 字段）；读不到 -1。 */
+    public static int rodPower(Item item) {
+        Object v = fieldOf(item, "FishPower");
+        return v instanceof Number ? ((Number) v).intValue() : -1;
+    }
+
+    /** 该竿力度下真实存在的群系（从 FishingList 收集，而非硬编码 22 个枚举）。 */
+    public static List<String> waterNamesFor(int power) {
+        java.util.TreeSet<String> s = new java.util.TreeSet<String>();
+        List<?> l = mmmFishList();
+        if (l != null) {
+            for (int i = 0; i < l.size(); i++) {
+                Object p = l.get(i);
+                if (!powerMatches(p, power)) continue;
+                Object w = fieldOf(p, "water");
+                if (w instanceof Enum) s.add(((Enum<?>) w).name().toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        return new java.util.ArrayList<String>(s);
+    }
+
+    /** 反射读字段（含 private，逐父类找）；找不到/抛异常返回 null。 */
+    private static Object fieldOf(Object target, String name) {
+        if (target == null) return null;
+        try {
+            java.lang.reflect.Field f = null;
+            Class<?> c = target.getClass();
+            while (f == null && c != null) {
+                try { f = c.getDeclaredField(name); } catch (NoSuchFieldException e) { c = c.getSuperclass(); }
+            }
+            if (f == null) return null;
+            f.setAccessible(true);
+            return f.get(target);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /**
+     * 钓鱼产线求解（鱼竿决定掉落体系，12-17 原话）：
+     *  - 原版竿（Items.fishing_rod）→ Forge FishingHooks 三表，群系不参与
+     *  - 魔法金属竿（实现 IFishIngRod）→ FishingList，群系必选、按 FishPower 过滤 minPower
+     */
+    public static String resolveFishRod(ItemStack rod, String water, FacilityLine.Template out) {
+        if (rod == null || rod.getItem() == null) return "鱼竿为空";
+        Item it = rod.getItem();
+        boolean mmm = isMmmRod(it);
+        if (!mmm && it != net.minecraft.init.Items.fishing_rod) {
+            return "不是鱼竿：" + it.getUnlocalizedName() + "（只接受原版 minecraft:fishing_rod 或魔法金属竿）";
+        }
+        out.fish = true;
+        out.fishMmm = mmm;
+        out.fishWater = "";
+        out.fishPower = 0;
+        if (!mmm) return null; // 原版三表不分水域
+        int pw = rodPower(it);
+        if (pw < 0) return "魔法金属竿缺 FishPower 字段（版本不符）";
+        out.fishPower = pw;
+        List<?> list = mmmFishList();
+        if (list == null || list.isEmpty()) return "魔法金属鱼表不可用（FishingList 空/解析不到）";
+        String w = water == null ? "" : water.trim().toLowerCase(java.util.Locale.ROOT);
+        List<String> names = waterNamesFor(pw);
+        if (w.length() == 0) return "魔法金属竿必须选群系，该竿可钓：" + names;
+        if (!"any".equals(w) && !names.contains(w)) {
+            return "该竿力度下没有群系 " + w + "，可钓：" + names;
+        }
+        out.fishWater = w;
+        return null;
+    }
+
+    /** 虚拟鱼池求解：只要物品是 MMM 鱼饵（ItemFishBait，静态 getpower(meta)）就算通过。 */
+    public static String resolveFishPool(ItemStack bait, FacilityLine.Template out) {
+        if (bait == null || bait.getItem() == null) return "鱼饵为空";
+        if (baitPower(bait) <= 0) return "不是魔法金属鱼饵（ItemFishBait.getpower 读不到）";
+        out.fishBait = true;
+        out.fishFood = 0;
+        out.fishEggs = 0;
+        return null;
+    }
+
+    /** 鱼饵鱼值（MMM ItemFishBait.getpower(meta)，静态）；非饵/mod 缺席 -1。 */
+    public static int baitPower(ItemStack bait) {
+        if (bait == null || bait.getItem() == null) return -1;
+        try {
+            Class<?> c = Class.forName("project.studio.manametalmod.produce.fishing.ItemFishBait");
+            if (!c.isInstance(bait.getItem())) return -1;
+            Object v = c.getMethod("getpower", int.class).invoke(null, bait.getItemDamage());
+            return v instanceof Number ? ((Number) v).intValue() : -1;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** MMM 鱼池实证：一个鱼饵 +1000 鱼值（TileEntityFishPool.addfishfood）；满 1000 产 1 卵。 */
+    private static final int FISH_FOOD_PER_EGG = 1000;
+
+    /**
+     * 虚拟鱼池结算（一次 = 一个周期）：
+     * 扣 1 个饵 → fishFood += 饵值 → 每满 1000 产 1 卵 → 卵满阈值转 1 条活鱼。
+     * 纯计数，不占方块/格子。饵不足时写 line.error（显式失败不静默）。
+     */
+    private static void settleFishPool(FacilityLine line, FacilityLine.Template t, List<ItemStack> out) {
+        carliber.value.StorageData st = carliber.value.StorageData.get(
+                net.minecraftforge.common.DimensionManager.getWorld(0));
+        if (st == null || line.subject == null) return;
+        if (st.count(line.subject) <= 0) {
+            line.error = "缺饵: " + line.subject;
+            return;
+        }
+        int power = baitPower(st.protoStack(line.subject));
+        if (power <= 0) {
+            line.error = "鱼饵不可识别: " + line.subject;
+            return;
+        }
+        if (st.withdraw(line.subject, 1) <= 0) {
+            line.error = "缺饵: " + line.subject;
+            return;
+        }
+        t.fishFood += power;
+        Item egg = mmmFishItem("fish_egg");
+        Item life = mmmFishItem("fish_M3_Life");
+        if (egg == null || life == null) {
+            line.error = "魔法金属鱼/卵物品缺失";
+            return;
+        }
+        while (t.fishFood >= FISH_FOOD_PER_EGG) {
+            t.fishFood -= FISH_FOOD_PER_EGG;
+            out.add(new ItemStack(egg, 1, 0));
+            t.fishEggs++;
+        }
+        int per = Math.max(1, carliber.CarliberMod.fishEggsPerFish);
+        while (t.fishEggs >= per) {
+            t.fishEggs -= per;
+            out.add(new ItemStack(life, 1, 0));
+        }
+    }
+
+    private static Item mmmFishItem(String field) {
+        try {
+            Object v = Class.forName("project.studio.manametalmod.produce.fishing.FishingCore")
+                    .getField(field).get(null);
+            return v instanceof Item ? (Item) v : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * 钓鱼/鱼池的 describe 行。
+     */
+    private static String describeFish(FacilityLine.Template t) {
+        if (t.fishBait) {
+            return "虚拟鱼池 · 每周期耗 1 饵，1000 鱼值 = 1 卵，" + Math.max(1, carliber.CarliberMod.fishEggsPerFish)
+                    + " 卵长成 1 条活鱼（已囤卵 " + t.fishEggs + "）";
+        }
+        if (!t.fishMmm) return "原版钓鱼（原版鱼竿）· 每次抛竿掷一次（Forge 三表）";
+        return "魔法金属钓鱼 · 竿力度 " + t.fishPower + " · 群系 " + t.fishWater + " · 每次抛竿掷一次";
     }
 
     /**
@@ -713,7 +958,9 @@ public final class FacilitySampler {
     /** probe 输出：模板摘要，供 /carliber facility probe 打印 */
     public static String describe(FacilityLine.Template t) {
         StringBuilder sb = new StringBuilder();
-        if (t.mob) {
+        if (t.fish) {
+            sb.append(describeFish(t));
+        } else if (t.mob) {
             sb.append("生物 ").append(t.mobName).append(t.shearable ? " 剪毛+击杀" : " 击杀")
                     .append(" 产物(试杀快照)=");
             for (int i = 0; i < t.mobProdIds.length; i++) {

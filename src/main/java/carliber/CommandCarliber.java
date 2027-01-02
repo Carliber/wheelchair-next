@@ -595,7 +595,7 @@ public class CommandCarliber extends CommandBase {
 
         if (op.equals("probe")) {
             if (args.length < 3) {
-                say(p, "usage: facility probe <uid|entityName> [crop|tree|flower|fruit|mob]");
+                say(p, "usage: facility add <crop|tree|flower|fruit|mob|fish|fishpool> <uid|entityName> [群系]");
                 return;
             }
             String uid = args[2];
@@ -606,6 +606,19 @@ public class CommandCarliber extends CommandBase {
                 String err = carliber.facility.FacilitySampler.resolveMob(uid, tpl, -1);
                 long ms = System.currentTimeMillis() - t0;
                 say(p, "probe mob " + uid + " " + ms + "ms");
+                if (err != null) { say(p, "ERR: " + err); return; }
+                say(p, carliber.facility.FacilitySampler.describe(tpl));
+                return;
+            }
+            if ("fish".equals(type) || "fishpool".equals(type)) {
+                carliber.value.FacilityLine.Template tpl = new carliber.value.FacilityLine.Template();
+                ItemStack held = facilitySubject(world, uid);
+                if (held == null) { say(p, "no item for uid: " + uid); return; }
+                String water = args.length > 4 ? args[4] : null;
+                String err = "fish".equals(type)
+                        ? carliber.facility.FacilitySampler.resolveFishRod(held, water, tpl)
+                        : carliber.facility.FacilitySampler.resolveFishPool(held, tpl);
+                say(p, "probe " + type + " " + uid + (water == null ? "" : " " + water));
                 if (err != null) { say(p, "ERR: " + err); return; }
                 say(p, carliber.facility.FacilitySampler.describe(tpl));
                 return;
@@ -631,7 +644,7 @@ public class CommandCarliber extends CommandBase {
             if (args.length >= 4) { type = args[2]; uid = args[3]; }
             else if (args.length == 3) { type = "crop"; uid = args[2]; }
             else {
-                say(p, "usage: facility add <crop|tree|flower|fruit|mob> <uid|entityName>");
+                say(p, "usage: facility add <crop|tree|flower|fruit|mob|fish|fishpool> <uid|entityName> [群系]");
                 return;
             }
             if ("mob".equals(type)) {
@@ -641,6 +654,29 @@ public class CommandCarliber extends CommandBase {
                 if (err != null) { say(p, "add failed: " + err); return; }
                 say(p, "added/merged #" + (hub.lines.indexOf(row[0]) + 1) + " "
                         + carliber.facility.FacilitySampler.describe(row[0].tpl));
+                return;
+            }
+            if ("fish".equals(type) || "fishpool".equals(type)) {
+                // fish：uid=鱼竿，args[4]=群系（MMM 竿必填）；fishpool：uid=鱼饵
+                ItemStack held = facilitySubject(world, uid);
+                if (held == null) {
+                    say(p, "no item for uid: " + uid + " (store it first or use modid:name@meta)");
+                    return;
+                }
+                String water = args.length > 4 ? args[4] : null;
+                carliber.value.FacilityLine l = new carliber.value.FacilityLine();
+                l.type = type;
+                l.subject = uid;
+                l.form = carliber.value.FacilityLine.FORM_FISH;
+                l.cap = Math.max(1, CarliberMod.facilityCap);
+                l.period = Math.max(1, CarliberMod.facilityPeriodTicks);
+                String err = "fish".equals(type)
+                        ? carliber.facility.FacilitySampler.resolveFishRod(held, water, l.tpl)
+                        : carliber.facility.FacilitySampler.resolveFishPool(held, l.tpl);
+                if (err != null) { say(p, "add failed: " + err); return; }
+                hub.lines.add(l);
+                hub.markDirty();
+                say(p, "added #" + hub.lines.size() + " " + carliber.facility.FacilitySampler.describe(l.tpl));
                 return;
             }
             ItemStack subject = facilitySubject(world, uid);
@@ -863,7 +899,6 @@ public class CommandCarliber extends CommandBase {
                 Map<String, Object> e = new LinkedHashMap<String, Object>();
                 ItemStack s = new ItemStack(it);
                 e.put("display", s.getDisplayName());
-                e.put("price", PriceRegistry.getUnitPrice(it));
                 items.put(PriceRegistry.key(it), e);
             }
             root.put("items", items);

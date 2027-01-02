@@ -15,6 +15,7 @@ public final class FacilityLine {
     public static final int FORM_B = 1;   // 结构型：宿主 tick 生成果实方块
     public static final int FORM_C = 2;   // 交互型：果实方块只能右键采
     public static final int FORM_MOB = 3; // 生物型：牧场/刷怪塔
+    public static final int FORM_FISH = 4; // 钓鱼型：原版钓鱼 / 魔法金属钓鱼（每次 = 一次抛竿结算）
 
     /** 一次求解、长期复用的掉落模板 */
     public static final class Template {
@@ -47,6 +48,20 @@ public final class FacilityLine {
         public boolean shearable;      // IShearable：结算先剪毛再击杀
         public int mobVariant = -1;    // 捕捉时固化的状态（羊=羊毛色；-1 = 不设）
         public boolean infMilk;        // 牛系（EntityCow 子类）：R3 牛奶 INF（StorageData 注释挂钩）
+        // FORM_FISH（钓鱼）：每次结算 = 一次抛竿。fishMmm=true 走 ManaMetalAPI.FishingList，
+        // false 走 Forge FishingHooks（原版鱼/垃圾/宝藏三表）。不看竿附魔/技能等级/水域（作弊向口径）。
+        public boolean fish;
+        public boolean fishMmm;
+        /** FORM_FISH：选中的 WaterType 枚举名（小写）；原版竿为空 */
+        public String fishWater = "";
+        /** FORM_FISH：MMM 竿的 ItemToolFistIngRod.FishPower（其它竿 0） */
+        public int fishPower;
+        /** FORM_FISH_POOL（虚拟鱼池）：饵可识别时置位 */
+        public boolean fishBait;
+        /** 鱼池：累计鱼值（每饵 getpower(meta)，MMM 阈值 1000 一卵） */
+        public int fishFood;
+        /** 鱼池：已产未孵化的鱼子数 */
+        public int fishEggs;
         public int[] mobProdIds = new int[0];   // 试杀产物预览（仅 describe/list 展示；运行期每轮真掷）
         public int[] mobProdMetas = new int[0];
         public int[] mobProdCounts = new int[0];
@@ -83,6 +98,13 @@ public final class FacilityLine {
             nbt.setBoolean("shear", shearable);
             nbt.setInteger("mvar", mobVariant);
             nbt.setBoolean("infmilk", infMilk);
+            nbt.setBoolean("fish", fish);
+            nbt.setBoolean("fishmmm", fishMmm);
+            nbt.setString("fishwater", fishWater == null ? "" : fishWater);
+            nbt.setInteger("fishpower", fishPower);
+            nbt.setBoolean("fishbait", fishBait);
+            nbt.setInteger("fishfood", fishFood);
+            nbt.setInteger("fisheggs", fishEggs);
             nbt.setIntArray("mids", mobProdIds);
             nbt.setIntArray("mmetas", mobProdMetas);
             nbt.setIntArray("mcounts", mobProdCounts);
@@ -115,6 +137,14 @@ public final class FacilityLine {
             shearable = nbt.getBoolean("shear");
             mobVariant = nbt.getInteger("mvar");
             infMilk = nbt.getBoolean("infmilk");
+            fish = nbt.getBoolean("fish");
+            fishMmm = nbt.getBoolean("fishmmm");
+            fishWater = nbt.getString("fishwater");
+            if (fishWater == null) fishWater = "";
+            fishPower = nbt.getInteger("fishpower");
+            fishBait = nbt.getBoolean("fishbait");
+            fishFood = nbt.getInteger("fishfood");
+            fishEggs = nbt.getInteger("fisheggs");
             mobProdIds = nbt.getIntArray("mids");
             mobProdMetas = nbt.getIntArray("mmetas");
             mobProdCounts = nbt.getIntArray("mcounts");
@@ -131,7 +161,7 @@ public final class FacilityLine {
         }
     }
 
-    public String type = "crop";     // crop / tree / flower / fruit / mob
+    public String type = "crop";     // crop / tree / flower / fruit / mob / fish
     public String subject;           // 底物 uid（StorageData.uidOf）
     public int form = FORM_A;
     public int S = 1;                // 株数

@@ -90,17 +90,13 @@ public final class AccelHub extends WorldSavedData {
     /** master switch (GUI header chip) */
     public boolean on = true;
 
-    /** P0 deny list (T517): registry names never extra-ticked. The default keeps our
-     *  own energy node out — TileBattery pulls/offers on every updateEntity, so extra
-     *  ticks just amplify our own energy loop (JDT ModTags.TICK_SPEED_DENY law). */
+    /** P0 deny list (T517): registry names never extra-ticked — keep energy-transfer
+     *  blocks here, extra ticks just amplify their own loop (JDT ModTags.TICK_SPEED_DENY law). */
     private static final java.util.HashSet<String> DENY = new java.util.HashSet<String>();
-    static { DENY.add("carliber:battery"); }
 
-    /** cfg accel.deny: one registry name per line; blanks and '#' lines are skipped.
-     *  carliber:battery is forced back in — the energy node is ours, never accelerate it. */
+    /** cfg accel.deny: one registry name per line; blanks and '#' lines are skipped. */
     public static void setDeny(String[] lines) {
         DENY.clear();
-        DENY.add("carliber:battery");
         if (lines == null) return;
         for (int i = 0; i < lines.length; i++) {
             String s = lines[i] == null ? "" : lines[i].trim();

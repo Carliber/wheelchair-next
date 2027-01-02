@@ -79,6 +79,9 @@ afterEvaluate {
         jvmArgs(tasks.runClient.jvmArgs)
         workingDir = file(minecraft.runDir)
         systemProperty 'carliber.smoke', 'true' // Boolean.getBoolean only accepts "true"
+        // a save that still holds a block we deleted would park the server on the interactive
+        // "/fml confirm" prompt forever (2026-12-30: carliber:battery removal, smoke hung 3 min)
+        systemProperty 'fml.queryResult', 'confirm'
         args '--tweakClass', 'org.spongepowered.asm.launch.MixinTweaker', 'nogui'
         doLast {
             // dev run dir logs to logs/latest.log (no fml-server-latest.log here); read after the process exited
