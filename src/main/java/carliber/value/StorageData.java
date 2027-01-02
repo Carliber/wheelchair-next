@@ -326,15 +326,27 @@ public class StorageData extends WorldSavedData {
                         new Object[]{Integer.valueOf(i), String.valueOf(t)});
             }
         }
-        // 2026-10-20 单一 RF 账本: 老 eu 存量 ×4 并入 rf (公约 1EU=4RF), eu 键删除.
-        // 幂等: 并入后 eu 键不再存在, 重读不重复加.
+        // 统一能源通货「转」: 老 eu 存量 ×4、老 rf 存量 1:1 并入 zhuan；旧键删除.
+        // 幂等: 并入后旧键不再存在, 重读不重复加.
         Long eu = resources.remove("eu");
         if (eu != null && eu.longValue() > 0) {
-            long rf = eu.longValue() * carliber.CarliberMod.euToRf;
-            Long old = resources.get("rf");
-            resources.put("rf", Long.valueOf((old == null ? 0L : old.longValue()) + rf));
+            addZhuanMigrated(Zhuan.toZhuan(Zhuan.EU, eu.longValue()));
             markDirty();
         }
+        Long rf = resources.remove("rf");
+        if (rf != null && rf.longValue() > 0) {
+            addZhuanMigrated(Zhuan.toZhuan(Zhuan.RF, rf.longValue()));
+            markDirty();
+        }
+    }
+
+    /** 旧资源迁移到 zhuan（饱和加；不受类型上限影响） */
+    private void addZhuanMigrated(long amount) {
+        if (amount <= 0) return;
+        Long old = resources.get(Zhuan.KEY);
+        long cur = old == null ? 0L : old.longValue();
+        long v = cur > Long.MAX_VALUE - amount ? Long.MAX_VALUE : cur + amount;
+        resources.put(Zhuan.KEY, Long.valueOf(v));
     }
 
     @Override

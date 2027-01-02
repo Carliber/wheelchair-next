@@ -531,6 +531,41 @@ public final class ServerSmoke {
                     okA20 && okB20 && okC20);
         }
 
+        // [21] 统一能源通货「转」: 换算表 + zhuan 命令 + 旧 rf/eu 迁移
+        {
+            StorageData st21 = StorageData.get(w);
+            boolean okZ21 = carliber.value.Zhuan.toZhuan(carliber.value.Zhuan.EU, 1) == 4L
+                    && carliber.value.Zhuan.toZhuan(carliber.value.Zhuan.MEK, 5) == 2L
+                    && carliber.value.Zhuan.toZhuan(carliber.value.Zhuan.MEK, 1) == 0L
+                    && carliber.value.Zhuan.fromZhuan(carliber.value.Zhuan.EU, 4) == 1L
+                    && carliber.value.Zhuan.toZhuan(carliber.value.Zhuan.AETHER, 1) == 200000000L;
+            long z0 = st21.countRes(carliber.value.Zhuan.KEY);
+            cmd.processCommand(p, new String[]{"zhuan", "add", "100"});
+            long z1 = st21.countRes(carliber.value.Zhuan.KEY);
+            cmd.processCommand(p, new String[]{"zhuan", "take", "40"});
+            long z2 = st21.countRes(carliber.value.Zhuan.KEY);
+            boolean okCmd21 = z1 == z0 + 100 && z2 == z0 + 60;
+            // 旧档迁移：构造旧语义 NBT (rf=7 / eu=3) → 读入后都进 zhuan = 7 + 3*4
+            StorageData m21 = new StorageData();
+            net.minecraft.nbt.NBTTagCompound t21 = new net.minecraft.nbt.NBTTagCompound();
+            net.minecraft.nbt.NBTTagList rl21 = new net.minecraft.nbt.NBTTagList();
+            String[] oldKeys = {"rf", "eu"};
+            long[] oldVals = {7L, 3L};
+            for (int i = 0; i < oldKeys.length; i++) {
+                net.minecraft.nbt.NBTTagCompound e21 = new net.minecraft.nbt.NBTTagCompound();
+                e21.setString("u", oldKeys[i]);
+                e21.setLong("c", oldVals[i]);
+                rl21.appendTag(e21);
+            }
+            t21.setTag("res", rl21);
+            m21.readFromNBT(t21);
+            boolean okMig21 = m21.countRes("rf") == 0L && m21.countRes("eu") == 0L
+                    && m21.countRes(carliber.value.Zhuan.KEY) == 19L;
+            boolean okOld21 = st21.countRes("rf") == 0L && st21.countRes("eu") == 0L;
+            check("zhuan: 换算表/RF-EU/旧 rf7+eu3→转19/旧键清零/命令 +100-40",
+                    okZ21 && okCmd21 && okMig21 && okOld21);
+        }
+
         adapterChecks();
     }
 

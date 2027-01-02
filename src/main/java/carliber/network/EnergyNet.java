@@ -19,7 +19,7 @@ public final class EnergyNet {
         carliber.value.StorageData pool =
                 carliber.value.StorageData.get(srv.worldServers[0]);
         PacketEnergySync p = new PacketEnergySync();
-        p.pool = pool.countRes("rf");
+        p.pool = pool.countRes(carliber.value.Zhuan.KEY);
         for (int i = 0; i < hub.marks.size(); i++) {
             carliber.value.EnergyMarkHub.Mark m = hub.marks.get(i);
             String name = "?";
@@ -29,7 +29,7 @@ public final class EnergyNet {
             }
             p.rows.add(new Object[]{
                     Integer.valueOf(m.dim), Integer.valueOf(m.x), Integer.valueOf(m.y),
-                    Integer.valueOf(m.z), Boolean.valueOf(m.store), Boolean.valueOf(m.eu),
+                    Integer.valueOf(m.z), Boolean.valueOf(m.store), Integer.valueOf(m.kind),
                     Integer.valueOf(m.rate), name});
         }
         carliber.CarliberMod.network.sendToAll(p);

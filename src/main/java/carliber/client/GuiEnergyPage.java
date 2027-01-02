@@ -7,6 +7,7 @@ import net.minecraft.util.StatCollector;
 import org.lwjgl.input.Mouse;
 import carliber.CarliberMod;
 import carliber.inventory.ContainerEnergy;
+import carliber.value.Zhuan;
 import carliber.network.EnergyMirror;
 import carliber.network.PacketEnergyAction;
 import carliber.network.PacketOpenTerminal;
@@ -85,10 +86,10 @@ public class GuiEnergyPage extends GuiContainer {
         drawRect(x + RAIL_X, y + FRAME, x + SEP_X, y + ySize - FRAME, COL_SLOT);
         drawRect(x + SEP_X, y + FRAME, x + SEP_X + SEP_W, y + ySize - FRAME, COL_SEP);
 
-        // header: 电量: <green pool> RF
-        fontRendererObj.drawString("电量:", x + CX, y + TITLE_Y, COL_TEXT);
-        String pv = fmt(EnergyMirror.pool) + " RF";
-        fontRendererObj.drawString(pv, x + CX + fontRendererObj.getStringWidth("电量:") + 2, y + TITLE_Y, COL_XP);
+        // header: 转: <green pool> (统一能源通货，1 转 = 1 RF = 1 最小单位)
+        fontRendererObj.drawString("转:", x + CX, y + TITLE_Y, COL_TEXT);
+        String pv = fmt(EnergyMirror.pool);
+        fontRendererObj.drawString(pv, x + CX + fontRendererObj.getStringWidth("转:") + 2, y + TITLE_Y, COL_XP);
 
         fontRendererObj.drawString("标记机器 (" + EnergyMirror.rows.size() + ")", x + CX, y + LBL_Y, COL_TEXT);
 
@@ -142,9 +143,9 @@ public class GuiEnergyPage extends GuiContainer {
         drawRect(x + CX + 3, by + 1, x + CX + 2 + 7, by + 7, store ? COL_STORE_BLK : COL_TAKE_BLK);
         // line 1: name + grey protocol badge (原型 left:39px → 13 GUI)
         String name = StatCollector.translateToLocal((String) r[7]);
-        boolean eu = ((Boolean) r[5]).booleanValue();
+        int kind = ((Integer) r[5]).intValue();
         fontRendererObj.drawString(name, x + CX + 13, ry + 1, COL_TEXT);
-        fontRendererObj.drawString(eu ? "[EU]" : "[RF]",
+        fontRendererObj.drawString("[" + Zhuan.name(kind) + "]",
                 x + CX + 13 + fontRendererObj.getStringWidth(name) + 1, ry + 1, COL_GREY);
         // line 2: dim (coords) · rate/t (red), same 8-high font
         String loc = dimName(((Integer) r[0]).intValue()) + " (" + r[1] + "," + r[2] + "," + r[3] + ")";

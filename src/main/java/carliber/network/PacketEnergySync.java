@@ -20,8 +20,8 @@ import net.minecraft.world.WorldServer;
 public class PacketEnergySync implements IMessage {
 
     public long pool;
-    /** {dim, x, y, z, store, eu, rate, nameKey} — nameKey is the block's
-     *  unlocalized name (client translates; server never has the lang) */
+    /** {dim, x, y, z, store, kind, rate, nameKey} — kind = Zhuan.*, nameKey is
+     *  the block's unlocalized name (client translates; server never has the lang) */
     public final ArrayList<Object[]> rows = new ArrayList<Object[]>();
 
     public PacketEnergySync() {}
@@ -37,7 +37,7 @@ public class PacketEnergySync implements IMessage {
             r[2] = Integer.valueOf(b.readInt());
             r[3] = Integer.valueOf(b.readInt());
             r[4] = Boolean.valueOf(b.readBoolean());
-            r[5] = Boolean.valueOf(b.readBoolean());
+            r[5] = Integer.valueOf(b.readByte());
             r[6] = Integer.valueOf(b.readInt());
             r[7] = ByteBufUtils.readUTF8String(b);
             rows.add(r);
@@ -55,7 +55,7 @@ public class PacketEnergySync implements IMessage {
             b.writeInt(((Integer) r[2]).intValue());
             b.writeInt(((Integer) r[3]).intValue());
             b.writeBoolean(((Boolean) r[4]).booleanValue());
-            b.writeBoolean(((Boolean) r[5]).booleanValue());
+            b.writeByte(((Integer) r[5]).intValue());
             b.writeInt(((Integer) r[6]).intValue());
             ByteBufUtils.writeUTF8String(b, (String) r[7]);
         }

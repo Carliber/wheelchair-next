@@ -36,18 +36,18 @@ public final class EnergyMarkHub extends WorldSavedData {
     public static final class Mark {
         public int dim, x, y, z;
         public boolean store;      // true 存 (machine→pool) / false 取 (pool→machine)
-        public boolean eu;         // protocol badge
-        public int ramp = RAMP_START;   // take-direction ramp state (RF ledger units)
-        // rate telemetry (display units: eu marks count EU/t, rf marks RF/t)
+        public int kind;           // 能量种类: Zhuan.RF / Zhuan.EU (P2: 更多协议)
+        public int ramp = RAMP_START;   // take-direction ramp state (转 units)
+        // rate telemetry (display units: 源单位/t, 由 转/t 反算)
         private long sum;
         private int ticks;
         public int rate;
 
         Mark() {}
 
-        public Mark(int dim, int x, int y, int z, boolean store, boolean eu) {
+        public Mark(int dim, int x, int y, int z, boolean store, int kind) {
             this.dim = dim; this.x = x; this.y = y; this.z = z;
-            this.store = store; this.eu = eu;
+            this.store = store; this.kind = kind;
         }
     }
 
@@ -73,33 +73,27 @@ public final class EnergyMarkHub extends WorldSavedData {
 
     // ---------------- machine detection (protocol-agnostic) ----------------
 
-    /** may this TE be marked? RF: any cofh face; EU: any ic2 face (API classes
-     *  are embedded — with no IC2 installed nothing implements them, zero risk) */
-    public static boolean isMachine(TileEntity te) {
-        if (te == null) return false;
+    /** 识别可标记能量种类（-1 = 不可标记）。P1: RF/EU 桩接口；P2 在此扩反射协议。
+     *  RF: any cofh face; EU: any ic2 face (API classes are embedded — with no
+     *  IC2 installed nothing implements them, zero risk); 双协议块按 RF 计。 */
+    public static int kindOf(TileEntity te) {
+        if (te == null) return -1;
         if (te instanceof cofh.api.energy.IEnergyReceiver
                 || te instanceof cofh.api.energy.IEnergyProvider
-                || te instanceof cofh.api.energy.IEnergyHandler) return true;
-        return te instanceof ic2.api.energy.tile.IEnergySink
-                || te instanceof ic2.api.energy.tile.IEnergySource;
+                || te instanceof cofh.api.energy.IEnergyHandler) return Zhuan.RF;
+        if (te instanceof ic2.api.energy.tile.IEnergySink
+                || te instanceof ic2.api.energy.tile.IEnergySource) return Zhuan.EU;
+        return -1;
+    }
+
+    public static boolean isMachine(TileEntity te) {
+        return kindOf(te) >= 0;
     }
 
     /** default direction for a fresh mark: can it produce? → 存, else 取 */
     public static boolean defaultStore(TileEntity te) {
         return te instanceof cofh.api.energy.IEnergyProvider
                 || te instanceof ic2.api.energy.tile.IEnergySource;
-    }
-
-    private static boolean isEuFace(TileEntity te) {
-        if (te instanceof cofh.api.energy.IEnergyReceiver
-                || te instanceof cofh.api.energy.IEnergyProvider
-                || te instanceof cofh.api.energy.IEnergyHandler) {
-            // dual-protocol blocks count as RF (their RF face is the primary)
-            if (te instanceof ic2.api.energy.tile.IEnergySink
-                    || te instanceof ic2.api.energy.tile.IEnergySource) return false;
-            return false;
-        }
-        return true; // pure IC2 face
     }
 
     // ---------------- mark ops (server side only) ----------------
@@ -125,7 +119,7 @@ public final class EnergyMarkHub extends WorldSavedData {
             markDirty(); version++;
             return 4;
         }
-        marks.add(new Mark(w.provider.dimensionId, x, y, z, defaultStore(te), isEuFace(te)));
+        marks.add(new Mark(w.provider.dimensionId, x, y, z, defaultStore(te), kindOf(te)));
         markDirty(); version++;
         return 1;
     }
@@ -171,23 +165,23 @@ public final class EnergyMarkHub extends WorldSavedData {
             m.sum += moved;
             m.ticks++;
             if (m.ticks >= RATE_WINDOW) {
-                // display units: EU marks show EU/t (ledger RF /4)
-                m.rate = m.eu ? (int) (m.sum / RATE_WINDOW / carliber.CarliberMod.euToRf)
-                              : (int) (m.sum / RATE_WINDOW);
+                // display units: 转/t 反算回源单位/t (EU ÷4, RF ×1)
+                long r = Zhuan.fromZhuan(m.kind, m.sum / RATE_WINDOW);
+                m.rate = r > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) r;
                 m.sum = 0; m.ticks = 0;
             }
         }
         if (changed) version++;
     }
 
-    /** 存: machine → pool. returns RF moved */
+    /** 存: machine → 转池. returns 转 moved */
     private long pullFrom(TileEntity te, Mark m, StorageData pool) {
         long got = 0;
         if (te instanceof cofh.api.energy.IEnergyProvider) {
             cofh.api.energy.IEnergyProvider p = (cofh.api.energy.IEnergyProvider) te;
             int r = p.extractEnergy(ForgeDirection.UNKNOWN, m.ramp, false);
             if (r > 0) {
-                got = r;
+                got = Zhuan.toZhuan(Zhuan.RF, r);
                 // providers: ramp follows what was actually available (up), decay on idle
                 m.ramp = r >= m.ramp ? Math.min(m.ramp * 2, RAMP_MAX) : Math.max(RAMP_START, r * 2);
             } else {
@@ -199,23 +193,24 @@ public final class EnergyMarkHub extends WorldSavedData {
             double offered = src.getOfferedEnergy();
             if (offered > 0) {
                 src.drawEnergy(offered);
-                got += (long) (offered * carliber.CarliberMod.euToRf);
+                got += Zhuan.toZhuan(Zhuan.EU, (long) offered);
             }
         }
-        if (got > 0) pool.addRes("rf", got);
+        if (got > 0) pool.addRes(Zhuan.KEY, got);
         return got;
     }
 
-    /** 取: pool → machine, adaptive ramp (the battery law). returns RF moved */
+    /** 取: 转池 → machine, adaptive ramp (the battery law). returns 转 moved */
     private long pushTo(TileEntity te, Mark m, StorageData pool) {
         long moved = 0;
         if (te instanceof cofh.api.energy.IEnergyReceiver) {
             cofh.api.energy.IEnergyReceiver r = (cofh.api.energy.IEnergyReceiver) te;
-            int cap = (int) Math.min(m.ramp, pool.countRes("rf"));
+            long zhuanCap = Math.min(m.ramp, pool.countRes(Zhuan.KEY));
+            int cap = (int) Math.min(Integer.MAX_VALUE, Zhuan.fromZhuan(Zhuan.RF, zhuanCap));
             if (cap > 0) {
                 int acc = r.receiveEnergy(ForgeDirection.UNKNOWN, cap, false);
                 if (acc > 0) {
-                    moved = acc;
+                    moved = Zhuan.toZhuan(Zhuan.RF, acc);
                     m.ramp = acc >= cap ? Math.min(m.ramp * 2, RAMP_MAX) : Math.max(RAMP_START, acc * 2);
                 } else {
                     m.ramp = Math.max(RAMP_START, m.ramp / 2);
@@ -224,9 +219,9 @@ public final class EnergyMarkHub extends WorldSavedData {
         }
         if (te instanceof ic2.api.energy.tile.IEnergySink) {
             ic2.api.energy.tile.IEnergySink sink = (ic2.api.energy.tile.IEnergySink) te;
-            // ramp is RF ledger units; EU budget = /4; voltage is clamped LV-safe (32 EU)
-            long rfAvail = pool.countRes("rf");
-            double euCap = Math.min(m.ramp, rfAvail) / (double) carliber.CarliberMod.euToRf;
+            // ramp 以转计; EU 预算 = fromZhuan(EU, 转) (÷4); 电压钳 LV 安全 (32 EU)
+            long zhuanAvail = pool.countRes(Zhuan.KEY);
+            double euCap = (double) Zhuan.fromZhuan(Zhuan.EU, Math.min(m.ramp, zhuanAvail));
             double demanded = sink.getDemandedEnergy();
             double give = Math.min(euCap, demanded);
             if (give > 0) {
@@ -236,15 +231,15 @@ public final class EnergyMarkHub extends WorldSavedData {
                 double left = sink.injectEnergy(ForgeDirection.UNKNOWN, give, voltage);
                 double acc = give - left;
                 if (acc > 0) {
-                    moved = (long) (acc * carliber.CarliberMod.euToRf);
+                    moved = Zhuan.toZhuan(Zhuan.EU, (long) acc);
                     m.ramp = acc >= give ? Math.min(m.ramp * 2, RAMP_MAX)
-                                         : Math.max(RAMP_START, (int) (acc * 2 * carliber.CarliberMod.euToRf));
+                                         : Math.max(RAMP_START, (int) Zhuan.toZhuan(Zhuan.EU, (long) (acc * 2)));
                 } else {
                     m.ramp = Math.max(RAMP_START, m.ramp / 2);
                 }
             }
         }
-        if (moved > 0) pool.takeRes("rf", moved);
+        if (moved > 0) pool.takeRes(Zhuan.KEY, moved);
         return moved;
     }
 
@@ -256,8 +251,10 @@ public final class EnergyMarkHub extends WorldSavedData {
         NBTTagList l = nbt.getTagList("marks", 10);
         for (int i = 0; i < l.tagCount(); i++) {
             NBTTagCompound t = l.getCompoundTagAt(i);
+            int kind = t.hasKey("kind") ? t.getInteger("kind")
+                    : (t.getBoolean("eu") ? Zhuan.EU : Zhuan.RF);
             Mark m = new Mark(t.getInteger("dim"), t.getInteger("x"), t.getInteger("y"),
-                    t.getInteger("z"), t.getBoolean("store"), t.getBoolean("eu"));
+                    t.getInteger("z"), t.getBoolean("store"), kind);
             m.ramp = Math.max(RAMP_START, t.getInteger("ramp"));
             marks.add(m);
         }
@@ -274,7 +271,7 @@ public final class EnergyMarkHub extends WorldSavedData {
             t.setInteger("y", m.y);
             t.setInteger("z", m.z);
             t.setBoolean("store", m.store);
-            t.setBoolean("eu", m.eu);
+            t.setInteger("kind", m.kind);
             t.setInteger("ramp", m.ramp);
             l.appendTag(t);
         }

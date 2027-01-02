@@ -538,6 +538,10 @@ public class GuiStoragePage extends GuiContainer implements VirtualSlotHost {
         // energy icons, BeyondDimensions style: the WATER still sprite with an
         // energy tint (their EnergyStackKeyRender: tint 0x50F18E on water) —
         // resource-pack safe, no hand-drawn png
+        if (uid.equals("zhuan")) {
+            drawTintedStill("water", 0x50F18E, gx, gy);
+            return;
+        }
         if (uid.equals("rf")) {
             drawTintedStill("water", 0x50F18E, gx, gy);
             return;
@@ -557,6 +561,7 @@ public class GuiStoragePage extends GuiContainer implements VirtualSlotHost {
     /** icon file for a scalar resource uid (res_xp = the experience orb art) */
     private static String resIconFile(String uid) {
         if (uid.equals("xp")) return "res_xp.png";
+        if (uid.equals("zhuan")) return "res_rf.png";
         if (uid.equals("rf")) return "res_rf.png";
         if (uid.equals("eu")) return "res_eu.png";
         if (uid.equals("mana")) return "res_mana.png";
@@ -784,6 +789,7 @@ public class GuiStoragePage extends GuiContainer implements VirtualSlotHost {
             return f != null ? f.getLocalizedName() : uid;
         }
         if (uid.equals("xp")) return "\u7ecf\u9a8c\u503c";
+        if (uid.equals("zhuan")) return "\u8f6c";
         if (uid.equals("rf")) return "RF \u80fd\u91cf";
         if (uid.equals("eu")) return "EU \u80fd\u91cf";
         if (uid.equals("mana")) return "\u9b54\u529b";
