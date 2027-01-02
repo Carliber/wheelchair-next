@@ -61,7 +61,7 @@ public class CommandCarliber extends CommandBase {
         if (sub.equals("debugfill")) { debugfill(p, args); return; }
         if (sub.equals("decontest")) { decontest(p); return; }
         if (sub.equals("mark")) { mark(p, args); return; }
-        if (sub.equals("zhuan")) { zhuan(p, args); return; }
+        if (sub.equals("energy")) { energy(p, args); return; }
         if (sub.equals("wcst")) { // dev aid: cycle the staff top mode (same write the Shift+right-click does)
             carliber.value.StaffProfile prof = carliber.value.StaffProfile.get(p.worldObj);
             prof.topMode = (prof.topMode + 1) % 5;
@@ -91,13 +91,13 @@ public class CommandCarliber extends CommandBase {
         }
         if (sub.equals("wcp")) {
             carliber.value.StorageData st = carliber.value.StorageData.get(p.worldObj);
-            p.addChatMessage(new ChatComponentText("pool zhuan=" + st.countRes(carliber.value.Zhuan.KEY)));
+            p.addChatMessage(new ChatComponentText("pool energy=" + st.countRes(carliber.value.Energy.KEY)));
             carliber.value.EnergyMarkHub hub = carliber.value.EnergyMarkHub.get();
             if (hub != null) {
                 for (int i = 0; i < hub.marks.size(); i++) {
                     carliber.value.EnergyMarkHub.Mark m = hub.marks.get(i);
                     p.addChatMessage(new ChatComponentText("mark " + m.dim + " " + m.x + " " + m.y + " " + m.z
-                            + " " + (m.store ? "store" : "take") + " " + carliber.value.Zhuan.name(m.kind)
+                            + " " + (m.store ? "store" : "take") + " " + carliber.value.Energy.name(m.kind)
                             + " rate=" + m.rate + "/t"));
                 }
             }
@@ -106,15 +106,15 @@ public class CommandCarliber extends CommandBase {
         p.addChatMessage(new ChatComponentText(getCommandUsage(sender)));
     }
 
-    /** /carliber zhuan [add|take <n>] — 统一能源通货「转」查看/调试 */
-    private void zhuan(EntityPlayerMP p, String[] args) {
+    /** /carliber energy [add|take <n>] — 统一能源通货「转」查看/调试 */
+    private void energy(EntityPlayerMP p, String[] args) {
         carliber.value.StorageData st = carliber.value.StorageData.get(p.worldObj);
         if (args.length == 1) {
-            p.addChatMessage(new ChatComponentText("\u8f6c=" + st.countRes(carliber.value.Zhuan.KEY)));
+            p.addChatMessage(new ChatComponentText("\u8f6c=" + st.countRes(carliber.value.Energy.KEY)));
             return;
         }
         if (args.length != 3 || !(args[1].equals("add") || args[1].equals("take"))) {
-            p.addChatMessage(new ChatComponentText("usage: /carliber zhuan [add|take <n>]"));
+            p.addChatMessage(new ChatComponentText("usage: /carliber energy [add|take <n>]"));
             return;
         }
         long n;
@@ -129,14 +129,14 @@ public class CommandCarliber extends CommandBase {
             return;
         }
         if (args[1].equals("add")) {
-            if (!st.addRes(carliber.value.Zhuan.KEY, n)) {
+            if (!st.addRes(carliber.value.Energy.KEY, n)) {
                 p.addChatMessage(new ChatComponentText("add failed (type cap)"));
                 return;
             }
-            p.addChatMessage(new ChatComponentText("\u8f6c +" + n + " -> " + st.countRes(carliber.value.Zhuan.KEY)));
+            p.addChatMessage(new ChatComponentText("\u8f6c +" + n + " -> " + st.countRes(carliber.value.Energy.KEY)));
         } else {
-            long got = st.takeRes(carliber.value.Zhuan.KEY, n);
-            p.addChatMessage(new ChatComponentText("\u8f6c -" + got + " -> " + st.countRes(carliber.value.Zhuan.KEY)));
+            long got = st.takeRes(carliber.value.Energy.KEY, n);
+            p.addChatMessage(new ChatComponentText("\u8f6c -" + got + " -> " + st.countRes(carliber.value.Energy.KEY)));
         }
     }
 

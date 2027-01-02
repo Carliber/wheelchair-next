@@ -19,7 +19,7 @@ public final class EnergyNet {
         carliber.value.StorageData pool =
                 carliber.value.StorageData.get(srv.worldServers[0]);
         PacketEnergySync p = new PacketEnergySync();
-        p.pool = pool.countRes(carliber.value.Zhuan.KEY);
+        p.pool = pool.countRes(carliber.value.Energy.KEY);
         for (int i = 0; i < hub.marks.size(); i++) {
             carliber.value.EnergyMarkHub.Mark m = hub.marks.get(i);
             String name = "?";

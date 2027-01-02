@@ -20,7 +20,7 @@ import net.minecraft.world.WorldServer;
 public class PacketEnergySync implements IMessage {
 
     public long pool;
-    /** {dim, x, y, z, store, kind, rate, nameKey} — kind = Zhuan.*, nameKey is
+    /** {dim, x, y, z, store, kind, rate, nameKey} — kind = Energy.*, nameKey is
      *  the block's unlocalized name (client translates; server never has the lang) */
     public final ArrayList<Object[]> rows = new ArrayList<Object[]>();
 

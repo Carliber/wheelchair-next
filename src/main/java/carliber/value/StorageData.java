@@ -326,27 +326,32 @@ public class StorageData extends WorldSavedData {
                         new Object[]{Integer.valueOf(i), String.valueOf(t)});
             }
         }
-        // 统一能源通货「转」: 老 eu 存量 ×4、老 rf 存量 1:1 并入 zhuan；旧键删除.
+        // 统一能源通货「转」: 老 eu 存量 ×4、老 rf / 早期 zhuan 存量 1:1 并入 energy；旧键删除.
         // 幂等: 并入后旧键不再存在, 重读不重复加.
         Long eu = resources.remove("eu");
         if (eu != null && eu.longValue() > 0) {
-            addZhuanMigrated(Zhuan.toZhuan(Zhuan.EU, eu.longValue()));
+            addEnergyMigrated(Energy.toEnergy(Energy.EU, eu.longValue()));
             markDirty();
         }
         Long rf = resources.remove("rf");
         if (rf != null && rf.longValue() > 0) {
-            addZhuanMigrated(Zhuan.toZhuan(Zhuan.RF, rf.longValue()));
+            addEnergyMigrated(Energy.toEnergy(Energy.RF, rf.longValue()));
+            markDirty();
+        }
+        Long zhuan = resources.remove("zhuan");
+        if (zhuan != null && zhuan.longValue() > 0) {
+            addEnergyMigrated(zhuan.longValue());
             markDirty();
         }
     }
 
-    /** 旧资源迁移到 zhuan（饱和加；不受类型上限影响） */
-    private void addZhuanMigrated(long amount) {
+    /** 旧资源迁移到 energy（饱和加；不受类型上限影响） */
+    private void addEnergyMigrated(long amount) {
         if (amount <= 0) return;
-        Long old = resources.get(Zhuan.KEY);
+        Long old = resources.get(Energy.KEY);
         long cur = old == null ? 0L : old.longValue();
         long v = cur > Long.MAX_VALUE - amount ? Long.MAX_VALUE : cur + amount;
-        resources.put(Zhuan.KEY, Long.valueOf(v));
+        resources.put(Energy.KEY, Long.valueOf(v));
     }
 
     @Override

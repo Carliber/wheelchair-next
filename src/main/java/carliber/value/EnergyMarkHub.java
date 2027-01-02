@@ -36,7 +36,7 @@ public final class EnergyMarkHub extends WorldSavedData {
     public static final class Mark {
         public int dim, x, y, z;
         public boolean store;      // true 存 (machine→pool) / false 取 (pool→machine)
-        public int kind;           // 能量种类: Zhuan.RF / Zhuan.EU (P2: 更多协议)
+        public int kind;           // 能量种类: Energy.RF/EU + P2 反射协议 (MEK/MANA/AE/MG/DARK/AETHER)
         public int ramp = RAMP_START;   // take-direction ramp state (转 units)
         // rate telemetry (display units: 源单位/t, 由 转/t 反算)
         private long sum;
@@ -80,10 +80,10 @@ public final class EnergyMarkHub extends WorldSavedData {
         if (te == null) return -1;
         if (te instanceof cofh.api.energy.IEnergyReceiver
                 || te instanceof cofh.api.energy.IEnergyProvider
-                || te instanceof cofh.api.energy.IEnergyHandler) return Zhuan.RF;
+                || te instanceof cofh.api.energy.IEnergyHandler) return Energy.RF;
         if (te instanceof ic2.api.energy.tile.IEnergySink
-                || te instanceof ic2.api.energy.tile.IEnergySource) return Zhuan.EU;
-        return -1;
+                || te instanceof ic2.api.energy.tile.IEnergySource) return Energy.EU;
+        return EnergyReflect.kindOf(te);
     }
 
     public static boolean isMachine(TileEntity te) {
@@ -92,8 +92,10 @@ public final class EnergyMarkHub extends WorldSavedData {
 
     /** default direction for a fresh mark: can it produce? → 存, else 取 */
     public static boolean defaultStore(TileEntity te) {
-        return te instanceof cofh.api.energy.IEnergyProvider
-                || te instanceof ic2.api.energy.tile.IEnergySource;
+        if (te instanceof cofh.api.energy.IEnergyProvider
+                || te instanceof ic2.api.energy.tile.IEnergySource) return true;
+        int k = EnergyReflect.kindOf(te);
+        return k >= 0 && EnergyReflect.defaultStore(k, te);
     }
 
     // ---------------- mark ops (server side only) ----------------
@@ -166,7 +168,7 @@ public final class EnergyMarkHub extends WorldSavedData {
             m.ticks++;
             if (m.ticks >= RATE_WINDOW) {
                 // display units: 转/t 反算回源单位/t (EU ÷4, RF ×1)
-                long r = Zhuan.fromZhuan(m.kind, m.sum / RATE_WINDOW);
+                long r = Energy.fromEnergy(m.kind, m.sum / RATE_WINDOW);
                 m.rate = r > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) r;
                 m.sum = 0; m.ticks = 0;
             }
@@ -176,12 +178,13 @@ public final class EnergyMarkHub extends WorldSavedData {
 
     /** 存: machine → 转池. returns 转 moved */
     private long pullFrom(TileEntity te, Mark m, StorageData pool) {
+        if (m.kind != Energy.RF && m.kind != Energy.EU) return pullOther(m, te, pool);
         long got = 0;
         if (te instanceof cofh.api.energy.IEnergyProvider) {
             cofh.api.energy.IEnergyProvider p = (cofh.api.energy.IEnergyProvider) te;
             int r = p.extractEnergy(ForgeDirection.UNKNOWN, m.ramp, false);
             if (r > 0) {
-                got = Zhuan.toZhuan(Zhuan.RF, r);
+                got = Energy.toEnergy(Energy.RF, r);
                 // providers: ramp follows what was actually available (up), decay on idle
                 m.ramp = r >= m.ramp ? Math.min(m.ramp * 2, RAMP_MAX) : Math.max(RAMP_START, r * 2);
             } else {
@@ -193,24 +196,25 @@ public final class EnergyMarkHub extends WorldSavedData {
             double offered = src.getOfferedEnergy();
             if (offered > 0) {
                 src.drawEnergy(offered);
-                got += Zhuan.toZhuan(Zhuan.EU, (long) offered);
+                got += Energy.toEnergy(Energy.EU, (long) offered);
             }
         }
-        if (got > 0) pool.addRes(Zhuan.KEY, got);
+        if (got > 0) pool.addRes(Energy.KEY, got);
         return got;
     }
 
     /** 取: 转池 → machine, adaptive ramp (the battery law). returns 转 moved */
     private long pushTo(TileEntity te, Mark m, StorageData pool) {
+        if (m.kind != Energy.RF && m.kind != Energy.EU) return pushOther(m, te, pool);
         long moved = 0;
         if (te instanceof cofh.api.energy.IEnergyReceiver) {
             cofh.api.energy.IEnergyReceiver r = (cofh.api.energy.IEnergyReceiver) te;
-            long zhuanCap = Math.min(m.ramp, pool.countRes(Zhuan.KEY));
-            int cap = (int) Math.min(Integer.MAX_VALUE, Zhuan.fromZhuan(Zhuan.RF, zhuanCap));
+            long energyCap = Math.min(m.ramp, pool.countRes(Energy.KEY));
+            int cap = (int) Math.min(Integer.MAX_VALUE, Energy.fromEnergy(Energy.RF, energyCap));
             if (cap > 0) {
                 int acc = r.receiveEnergy(ForgeDirection.UNKNOWN, cap, false);
                 if (acc > 0) {
-                    moved = Zhuan.toZhuan(Zhuan.RF, acc);
+                    moved = Energy.toEnergy(Energy.RF, acc);
                     m.ramp = acc >= cap ? Math.min(m.ramp * 2, RAMP_MAX) : Math.max(RAMP_START, acc * 2);
                 } else {
                     m.ramp = Math.max(RAMP_START, m.ramp / 2);
@@ -219,9 +223,9 @@ public final class EnergyMarkHub extends WorldSavedData {
         }
         if (te instanceof ic2.api.energy.tile.IEnergySink) {
             ic2.api.energy.tile.IEnergySink sink = (ic2.api.energy.tile.IEnergySink) te;
-            // ramp 以转计; EU 预算 = fromZhuan(EU, 转) (÷4); 电压钳 LV 安全 (32 EU)
-            long zhuanAvail = pool.countRes(Zhuan.KEY);
-            double euCap = (double) Zhuan.fromZhuan(Zhuan.EU, Math.min(m.ramp, zhuanAvail));
+            // ramp 以转计; EU 预算 = fromEnergy(EU, 转) (÷4); 电压钳 LV 安全 (32 EU)
+            long energyAvail = pool.countRes(Energy.KEY);
+            double euCap = (double) Energy.fromEnergy(Energy.EU, Math.min(m.ramp, energyAvail));
             double demanded = sink.getDemandedEnergy();
             double give = Math.min(euCap, demanded);
             if (give > 0) {
@@ -231,15 +235,70 @@ public final class EnergyMarkHub extends WorldSavedData {
                 double left = sink.injectEnergy(ForgeDirection.UNKNOWN, give, voltage);
                 double acc = give - left;
                 if (acc > 0) {
-                    moved = Zhuan.toZhuan(Zhuan.EU, (long) acc);
+                    moved = Energy.toEnergy(Energy.EU, (long) acc);
                     m.ramp = acc >= give ? Math.min(m.ramp * 2, RAMP_MAX)
-                                         : Math.max(RAMP_START, (int) Zhuan.toZhuan(Zhuan.EU, (long) (acc * 2)));
+                                         : Math.max(RAMP_START, (int) Energy.toEnergy(Energy.EU, (long) (acc * 2)));
                 } else {
                     m.ramp = Math.max(RAMP_START, m.ramp / 2);
                 }
             }
         }
-        if (moved > 0) pool.takeRes(Zhuan.KEY, moved);
+        if (moved > 0) pool.takeRes(Energy.KEY, moved);
+        return moved;
+    }
+
+    // ---------------- P2 反射协议 (Mek/Botania/AE2/MMM 三能) ----------------
+
+    /** 高价值单位 (MG/DARK/AETHER) 的 ramp 上限: 至少 8 源单位/t, 受 int 限制 */
+    private static long rampMax(int kind) {
+        long r = RAMP_MAX;
+        long e8 = Energy.toEnergy(kind, 8);
+        if (e8 > r) r = e8;
+        return Math.min(r, Integer.MAX_VALUE);
+    }
+
+    /** P2 存: machine → 转池 (ramp 计 转/t) */
+    private long pullOther(Mark m, TileEntity te, StorageData pool) {
+        long budget = Energy.fromEnergy(m.kind, m.ramp);
+        if (budget <= 0) budget = 1; // 高价值单位: 至少试 1 源单位
+        long src = EnergyReflect.pull(m.kind, te, budget);
+        long got = Energy.toEnergy(m.kind, src);
+        if (got > 0) pool.addRes(Energy.KEY, got);
+        long max = rampMax(m.kind);
+        if (src > 0) {
+            if (src >= budget) {
+                m.ramp = (int) Math.min(max, (long) m.ramp * 2);
+            } else {
+                long next = got > max / 2 ? max : got * 2;
+                m.ramp = (int) Math.max(RAMP_START, Math.min(max, next));
+            }
+        } else {
+            m.ramp = Math.max(RAMP_START, m.ramp / 2);
+        }
+        return got;
+    }
+
+    /** P2 取: 转池 → machine (ramp 计 转/t) */
+    private long pushOther(Mark m, TileEntity te, StorageData pool) {
+        long avail = pool.countRes(Energy.KEY);
+        if (avail <= 0) return 0;
+        long budget = Energy.fromEnergy(m.kind, Math.min((long) m.ramp, avail));
+        if (budget <= 0 && avail >= Energy.toEnergy(m.kind, 1)) budget = 1;
+        if (budget <= 0) return 0;
+        long src = EnergyReflect.push(m.kind, te, budget);
+        long moved = Energy.toEnergy(m.kind, src);
+        if (moved > 0) pool.takeRes(Energy.KEY, moved);
+        long max = rampMax(m.kind);
+        if (src > 0) {
+            if (src >= budget) {
+                m.ramp = (int) Math.min(max, (long) m.ramp * 2);
+            } else {
+                long next = moved > max / 2 ? max : moved * 2;
+                m.ramp = (int) Math.max(RAMP_START, Math.min(max, next));
+            }
+        } else {
+            m.ramp = Math.max(RAMP_START, m.ramp / 2);
+        }
         return moved;
     }
 
@@ -252,7 +311,7 @@ public final class EnergyMarkHub extends WorldSavedData {
         for (int i = 0; i < l.tagCount(); i++) {
             NBTTagCompound t = l.getCompoundTagAt(i);
             int kind = t.hasKey("kind") ? t.getInteger("kind")
-                    : (t.getBoolean("eu") ? Zhuan.EU : Zhuan.RF);
+                    : (t.getBoolean("eu") ? Energy.EU : Energy.RF);
             Mark m = new Mark(t.getInteger("dim"), t.getInteger("x"), t.getInteger("y"),
                     t.getInteger("z"), t.getBoolean("store"), kind);
             m.ramp = Math.max(RAMP_START, t.getInteger("ramp"));

@@ -14,6 +14,8 @@ import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.FakePlayerFactory;
 import carliber.value.StorageData;
 
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
 import java.nio.charset.Charset;
 import java.util.Collection;
 import java.util.List;
@@ -531,26 +533,26 @@ public final class ServerSmoke {
                     okA20 && okB20 && okC20);
         }
 
-        // [21] 统一能源通货「转」: 换算表 + zhuan 命令 + 旧 rf/eu 迁移
+        // [21] 统一能源通货「转」(key=energy): 换算表 + energy 命令 + 旧 rf/eu/zhuan 迁移
         {
             StorageData st21 = StorageData.get(w);
-            boolean okZ21 = carliber.value.Zhuan.toZhuan(carliber.value.Zhuan.EU, 1) == 4L
-                    && carliber.value.Zhuan.toZhuan(carliber.value.Zhuan.MEK, 5) == 2L
-                    && carliber.value.Zhuan.toZhuan(carliber.value.Zhuan.MEK, 1) == 0L
-                    && carliber.value.Zhuan.fromZhuan(carliber.value.Zhuan.EU, 4) == 1L
-                    && carliber.value.Zhuan.toZhuan(carliber.value.Zhuan.AETHER, 1) == 200000000L;
-            long z0 = st21.countRes(carliber.value.Zhuan.KEY);
-            cmd.processCommand(p, new String[]{"zhuan", "add", "100"});
-            long z1 = st21.countRes(carliber.value.Zhuan.KEY);
-            cmd.processCommand(p, new String[]{"zhuan", "take", "40"});
-            long z2 = st21.countRes(carliber.value.Zhuan.KEY);
+            boolean okZ21 = carliber.value.Energy.toEnergy(carliber.value.Energy.EU, 1) == 4L
+                    && carliber.value.Energy.toEnergy(carliber.value.Energy.MEK, 5) == 2L
+                    && carliber.value.Energy.toEnergy(carliber.value.Energy.MEK, 1) == 0L
+                    && carliber.value.Energy.fromEnergy(carliber.value.Energy.EU, 4) == 1L
+                    && carliber.value.Energy.toEnergy(carliber.value.Energy.AETHER, 1) == 200000000L;
+            long z0 = st21.countRes(carliber.value.Energy.KEY);
+            cmd.processCommand(p, new String[]{"energy", "add", "100"});
+            long z1 = st21.countRes(carliber.value.Energy.KEY);
+            cmd.processCommand(p, new String[]{"energy", "take", "40"});
+            long z2 = st21.countRes(carliber.value.Energy.KEY);
             boolean okCmd21 = z1 == z0 + 100 && z2 == z0 + 60;
-            // 旧档迁移：构造旧语义 NBT (rf=7 / eu=3) → 读入后都进 zhuan = 7 + 3*4
+            // 旧档迁移：构造旧语义 NBT (rf=7 / eu=3 / zhuan=5) → 读入后都进 energy = 7 + 3*4 + 5
             StorageData m21 = new StorageData();
             net.minecraft.nbt.NBTTagCompound t21 = new net.minecraft.nbt.NBTTagCompound();
             net.minecraft.nbt.NBTTagList rl21 = new net.minecraft.nbt.NBTTagList();
-            String[] oldKeys = {"rf", "eu"};
-            long[] oldVals = {7L, 3L};
+            String[] oldKeys = {"rf", "eu", "zhuan"};
+            long[] oldVals = {7L, 3L, 5L};
             for (int i = 0; i < oldKeys.length; i++) {
                 net.minecraft.nbt.NBTTagCompound e21 = new net.minecraft.nbt.NBTTagCompound();
                 e21.setString("u", oldKeys[i]);
@@ -560,13 +562,42 @@ public final class ServerSmoke {
             t21.setTag("res", rl21);
             m21.readFromNBT(t21);
             boolean okMig21 = m21.countRes("rf") == 0L && m21.countRes("eu") == 0L
-                    && m21.countRes(carliber.value.Zhuan.KEY) == 19L;
-            boolean okOld21 = st21.countRes("rf") == 0L && st21.countRes("eu") == 0L;
-            check("zhuan: 换算表/RF-EU/旧 rf7+eu3→转19/旧键清零/命令 +100-40",
+                    && m21.countRes("zhuan") == 0L
+                    && m21.countRes(carliber.value.Energy.KEY) == 24L;
+            boolean okOld21 = st21.countRes("rf") == 0L && st21.countRes("eu") == 0L
+                    && st21.countRes("zhuan") == 0L;
+            check("energy(转): 换算表/RF-EU/旧 rf7+eu3+zhuan5→转24/旧键清零/命令 +100-40",
                     okZ21 && okCmd21 && okMig21 && okOld21);
         }
 
+        // [22] 转 P2 反射协议: 高价值单位预算 floor + 在场探测与 mod 类存在性一致
+        {
+            boolean okFloor22 = carliber.value.Energy.fromEnergy(carliber.value.Energy.MG, 32L) == 0L
+                    && carliber.value.Energy.fromEnergy(carliber.value.Energy.MG, 400L) == 1L
+                    && carliber.value.Energy.fromEnergy(carliber.value.Energy.DARK, 1000000L) == 1L
+                    && carliber.value.Energy.fromEnergy(carliber.value.Energy.AETHER, 200000000L) == 1L;
+            boolean okProbe22 = probeConsistent("mekanism.api.energy.IStrictEnergyStorage", carliber.value.Energy.MEK)
+                    && probeConsistent("vazkii.botania.api.mana.IManaPool", carliber.value.Energy.MANA)
+                    && probeConsistent("appeng.api.networking.energy.IAEPowerStorage", carliber.value.Energy.AE)
+                    && probeConsistent("project.studio.manametalmod.magicenergy.IMagicEnergyMaker", carliber.value.Energy.MG)
+                    && probeConsistent("project.studio.manametalmod.dark_magic.IDarkEnergyMaker", carliber.value.Energy.DARK)
+                    && probeConsistent("project.studio.manametalmod.Lapuda.IAetherEnergyMaker", carliber.value.Energy.AETHER);
+            check("energy(转) P2: 预算 floor + 反射在场探测与 mod 存在性一致", okFloor22 && okProbe22);
+        }
+
         adapterChecks();
+    }
+
+    /** EnergyReflect.available(kind) 必须与对应 mod 接口类是否可加载一致。 */
+    private boolean probeConsistent(String className, int kind) {
+        boolean present;
+        try {
+            Class.forName(className, false, ServerSmoke.class.getClassLoader());
+            present = true;
+        } catch (Throwable t) {
+            present = false;
+        }
+        return carliber.value.EnergyReflect.available(kind) == present;
     }
 
     /** Modpack adapter assertions (T489 P2b): mod absent -> skipped, not counted (vanilla dev run stays PASS n FAIL 0);
@@ -711,6 +742,167 @@ public final class ServerSmoke {
             }
             checkAdapter("Mek adapter", out, "Mek ");
         } catch (Throwable t) { absent("Mek adapter", t); }
+        energyReflectChecks();
+    }
+
+    /** P2 转反射协议: 用动态代理伪造各 mod 能源接口, 走 EnergyReflect 的读/容量/抽/注全链 */
+    private void energyReflectChecks() {
+        ClassLoader cl = ServerSmoke.class.getClassLoader();
+        try {
+            FakeEnergy h = new FakeEnergy(0, 500, 1000);
+            Object te = newProxy(cl, h, "mekanism.api.energy.IStrictEnergyStorage",
+                    "mekanism.api.energy.IStrictEnergyAcceptor");
+            boolean ok = carliber.value.EnergyReflect.kindOf(te) == carliber.value.Energy.MEK
+                    && carliber.value.EnergyReflect.amount(carliber.value.Energy.MEK, te) == 500
+                    && carliber.value.EnergyReflect.capacity(carliber.value.Energy.MEK, te) == 1000
+                    && carliber.value.EnergyReflect.pull(carliber.value.Energy.MEK, te, 200) == 200
+                    && carliber.value.EnergyReflect.amount(carliber.value.Energy.MEK, te) == 300
+                    && carliber.value.EnergyReflect.push(carliber.value.Energy.MEK, te, 100) == 100
+                    && carliber.value.EnergyReflect.amount(carliber.value.Energy.MEK, te) == 400;
+            check("转 P2 反射: Mek J 代理读/容量/抽 200/注 100", ok);
+        } catch (Throwable t) { absent("转 P2 反射 Mek", t); }
+        try {
+            FakeEnergy h = new FakeEnergy(1, 500, 1000000);
+            Object te = newProxy(cl, h, "vazkii.botania.api.mana.IManaPool");
+            boolean ok = carliber.value.EnergyReflect.kindOf(te) == carliber.value.Energy.MANA
+                    && carliber.value.EnergyReflect.amount(carliber.value.Energy.MANA, te) == 500
+                    && carliber.value.EnergyReflect.capacity(carliber.value.Energy.MANA, te) == 1000000
+                    && carliber.value.EnergyReflect.pull(carliber.value.Energy.MANA, te, 200) == 200
+                    && carliber.value.EnergyReflect.amount(carliber.value.Energy.MANA, te) == 300
+                    && carliber.value.EnergyReflect.push(carliber.value.Energy.MANA, te, 100) == 100
+                    && carliber.value.EnergyReflect.amount(carliber.value.Energy.MANA, te) == 400;
+            check("转 P2 反射: Botania 魔力池代理读/容量/抽 200/注 100", ok);
+        } catch (Throwable t) { absent("转 P2 反射 Botania", t); }
+        try {
+            FakeEnergy h = new FakeEnergy(2, 500, 2000);
+            Object te = newProxy(cl, h, "appeng.api.networking.energy.IAEPowerStorage");
+            boolean ok = carliber.value.EnergyReflect.kindOf(te) == carliber.value.Energy.AE
+                    && carliber.value.EnergyReflect.amount(carliber.value.Energy.AE, te) == 500
+                    && carliber.value.EnergyReflect.capacity(carliber.value.Energy.AE, te) == 2000
+                    && carliber.value.EnergyReflect.pull(carliber.value.Energy.AE, te, 100) == 100
+                    && carliber.value.EnergyReflect.amount(carliber.value.Energy.AE, te) == 400
+                    && carliber.value.EnergyReflect.push(carliber.value.Energy.AE, te, 50) == 50
+                    && carliber.value.EnergyReflect.amount(carliber.value.Energy.AE, te) == 450;
+            check("转 P2 反射: AE2 公共储能代理读/容量/抽 100/注 50", ok);
+        } catch (Throwable t) { absent("转 P2 反射 AE2", t); }
+        String[][] mmm = {
+                {"project.studio.manametalmod.magicenergy.IMagicEnergyMaker",
+                        "project.studio.manametalmod.magicenergy.IMagicEnergyUse",
+                        "project.studio.manametalmod.magicenergy.MagicEnergy"},
+                {"project.studio.manametalmod.dark_magic.IDarkEnergyMaker",
+                        "project.studio.manametalmod.dark_magic.IDarkEnergyUse",
+                        "project.studio.manametalmod.dark_magic.DarkEnergy"},
+                {"project.studio.manametalmod.Lapuda.IAetherEnergyMaker",
+                        "project.studio.manametalmod.Lapuda.IAetherEnergyUse",
+                        "project.studio.manametalmod.Lapuda.AetherEnergy"}};
+        for (int i = 0; i < 3; i++) {
+            int kind = carliber.value.Energy.MG + i;
+            try {
+                Class<?> ec = Class.forName(mmm[i][2]);
+                Object e1 = ec.getConstructor(int.class).newInstance(Integer.valueOf(600));
+                FakeEnergy h1 = new FakeEnergy(3, 0, 1000);
+                h1.energy = e1;
+                Object maker = newProxy(cl, h1, mmm[i][0]);
+                long pulled = carliber.value.EnergyReflect.pull(kind, maker, 200);
+                long left = carliber.value.EnergyReflect.amount(kind, maker);
+                Object e2 = ec.getConstructor(int.class).newInstance(Integer.valueOf(0));
+                FakeEnergy h2 = new FakeEnergy(3, 0, 1000);
+                h2.energy = e2;
+                Object use = newProxy(cl, h2, mmm[i][1]);
+                long pushed = carliber.value.EnergyReflect.push(kind, use, 300);
+                long got = carliber.value.EnergyReflect.amount(kind, use);
+                boolean ok = carliber.value.EnergyReflect.kindOf(maker) == kind
+                        && carliber.value.EnergyReflect.kindOf(use) == kind
+                        && carliber.value.EnergyReflect.defaultStore(kind, maker)
+                        && carliber.value.EnergyReflect.capacity(kind, maker) == 1000
+                        && pulled == 200 && left == 400
+                        && pushed == 300 && got == 300;
+                check("转 P2 反射: MMM " + carliber.value.Energy.name(kind) + " 代理读/抽 200/注 300", ok);
+            } catch (Throwable t) { absent("转 P2 反射 MMM " + carliber.value.Energy.name(kind), t); }
+        }
+    }
+
+    private Object newProxy(ClassLoader cl, FakeEnergy h, String... ifaces) throws Exception {
+        Class<?>[] arr = new Class<?>[ifaces.length];
+        for (int i = 0; i < ifaces.length; i++) arr[i] = Class.forName(ifaces[i]);
+        return Proxy.newProxyInstance(cl, arr, h);
+    }
+
+    /** 各协议接口的动态代理 handler: proto 0=Mek 1=Botania 2=AE2 3=MMM */
+    private static final class FakeEnergy implements InvocationHandler {
+        final int proto;
+        long amount, cap;
+        Object energy; // MMM 内层 *Energy 真对象
+
+        FakeEnergy(int proto, long amount, long cap) {
+            this.proto = proto; this.amount = amount; this.cap = cap;
+        }
+
+        public Object invoke(Object proxy, java.lang.reflect.Method m, Object[] a) {
+            String n = m.getName();
+            if (n.equals("hashCode")) return Integer.valueOf(System.identityHashCode(proxy));
+            if (n.equals("equals")) return Boolean.valueOf(proxy == a[0]);
+            if (n.equals("toString")) return "FakeEnergy";
+            try {
+                if (proto == 0) {
+                    if (n.equals("getEnergy")) return Double.valueOf(amount);
+                    if (n.equals("setEnergy")) { amount = (long) ((Number) a[0]).doubleValue(); return null; }
+                    if (n.equals("getMaxEnergy")) return Double.valueOf(cap);
+                    if (n.equals("transferEnergyToAcceptor")) {
+                        double want = ((Number) a[1]).doubleValue();
+                        double acc = Math.min(cap - amount, want);
+                        if (acc < 0) acc = 0;
+                        amount += (long) acc;
+                        return Double.valueOf(acc);
+                    }
+                    if (n.equals("canReceiveEnergy")) return Boolean.TRUE;
+                } else if (proto == 1) {
+                    if (n.equals("getCurrentMana")) return Integer.valueOf((int) amount);
+                    if (n.equals("recieveMana")) {
+                        amount += ((Number) a[0]).longValue();
+                        if (amount < 0) amount = 0;
+                        if (amount > cap) amount = cap;
+                        return null;
+                    }
+                    if (n.equals("isFull")) return Boolean.valueOf(amount >= cap);
+                    if (n.equals("isOutputtingPower")) return Boolean.FALSE;
+                    if (n.equals("canRecieveManaFromBursts")) return Boolean.FALSE;
+                } else if (proto == 2) {
+                    if (n.equals("getAECurrentPower")) return Double.valueOf(amount);
+                    if (n.equals("getAEMaxPower")) return Double.valueOf(cap);
+                    if (n.equals("isAEPublicPowerStorage")) return Boolean.TRUE;
+                    if (n.equals("isInfinite")) return Boolean.FALSE;
+                    if (n.equals("injectAEPower")) {
+                        double want = ((Number) a[0]).doubleValue();
+                        double acc = Math.min(cap - amount, want);
+                        if (acc < 0) acc = 0;
+                        amount += (long) acc;
+                        return Double.valueOf(want - acc); // 未注入余量
+                    }
+                    if (n.equals("extractAEPower")) {
+                        double want = ((Number) a[0]).doubleValue();
+                        double got = Math.min(amount, want);
+                        amount -= (long) got;
+                        return Double.valueOf(got); // 实际提取量
+                    }
+                } else if (proto == 3) {
+                    if (n.equals("getEnergy")) return energy;
+                    if (n.equals("getMaxEnergy")) return Integer.valueOf((int) cap);
+                    if (n.equals("canOut")) return Boolean.TRUE;
+                    if (n.equals("canImport")) return Boolean.TRUE;
+                    if (n.equals("needEnergy")) return Boolean.TRUE;
+                    if (n.equals("MaxOut")) return Integer.valueOf((int) cap);
+                }
+            } catch (Throwable t) {
+                return null;
+            }
+            Class<?> rt = m.getReturnType();
+            if (rt == boolean.class) return Boolean.FALSE;
+            if (rt == int.class) return Integer.valueOf(0);
+            if (rt == long.class) return Long.valueOf(0L);
+            if (rt == double.class) return Double.valueOf(0D);
+            return null;
+        }
     }
 
     /** system 以空格结尾 = 前缀匹配(如 "Mek "),否则精确。 */

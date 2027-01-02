@@ -1,15 +1,15 @@
 package carliber.value;
 
 /**
- * 统一能源通货「转」(zhuan) 换算表 —— 全树唯一常量来源。
+ * 统一能源通货「转」换算表 —— 全树唯一常量来源（代码/存档键用英文 energy，界面显示「转」）。
  * 1 转 = 1 RF = 1 最小单位（用户口径 2027-01-02）。
  * 每 1 单位 = num/den 转（整数对，避免浮点；J=0.4 记 2/5）。
  * 依据 doc/energy-systems.md §6（javap 实证，配置默认值）。
  * 玩家魔力（MMM 角色资源）与 TC Vis 不纳入。
  */
-public final class Zhuan {
+public final class Energy {
 
-    public static final String KEY = "zhuan";
+    public static final String KEY = "energy";
 
     public static final int RF = 0;
     public static final int EU = 1;
@@ -28,7 +28,7 @@ public final class Zhuan {
     private static final String[] LABEL = {"RF 能量", "EU 能量", "Mek J", "AE 能量", "Botania 魔力",
             "魔法能", "暗能", "以太能", "火要素", "能量要素"};
 
-    private Zhuan() {}
+    private Energy() {}
 
     public static int kinds() { return NAME.length; }
 
@@ -37,7 +37,7 @@ public final class Zhuan {
     public static String label(int kind) { return LABEL[kind]; }
 
     /** 源单位 → 转（向下取整；溢出饱和 Long.MAX）。 */
-    public static long toZhuan(int kind, long amount) {
+    public static long toEnergy(int kind, long amount) {
         if (amount <= 0) return 0L;
         long num = NUM[kind], den = DEN[kind];
         long q = amount / den;
@@ -50,11 +50,11 @@ public final class Zhuan {
     }
 
     /** 转 → 源单位（向下取整；溢出饱和 Long.MAX）。 */
-    public static long fromZhuan(int kind, long zhuan) {
-        if (zhuan <= 0) return 0L;
+    public static long fromEnergy(int kind, long energy) {
+        if (energy <= 0) return 0L;
         long num = NUM[kind], den = DEN[kind];
-        long q = zhuan / num;
-        long r = zhuan % num;
+        long q = energy / num;
+        long r = energy % num;
         if (q > Long.MAX_VALUE / den) return Long.MAX_VALUE;
         long v = q * den;
         long add = (r * den) / num;

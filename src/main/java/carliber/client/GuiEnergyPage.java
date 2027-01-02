@@ -7,7 +7,7 @@ import net.minecraft.util.StatCollector;
 import org.lwjgl.input.Mouse;
 import carliber.CarliberMod;
 import carliber.inventory.ContainerEnergy;
-import carliber.value.Zhuan;
+import carliber.value.Energy;
 import carliber.network.EnergyMirror;
 import carliber.network.PacketEnergyAction;
 import carliber.network.PacketOpenTerminal;
@@ -145,7 +145,7 @@ public class GuiEnergyPage extends GuiContainer {
         String name = StatCollector.translateToLocal((String) r[7]);
         int kind = ((Integer) r[5]).intValue();
         fontRendererObj.drawString(name, x + CX + 13, ry + 1, COL_TEXT);
-        fontRendererObj.drawString("[" + Zhuan.name(kind) + "]",
+        fontRendererObj.drawString("[" + Energy.name(kind) + "]",
                 x + CX + 13 + fontRendererObj.getStringWidth(name) + 1, ry + 1, COL_GREY);
         // line 2: dim (coords) · rate/t (red), same 8-high font
         String loc = dimName(((Integer) r[0]).intValue()) + " (" + r[1] + "," + r[2] + "," + r[3] + ")";
