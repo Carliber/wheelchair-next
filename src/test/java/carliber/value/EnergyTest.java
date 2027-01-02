@@ -18,8 +18,7 @@ public class EnergyTest {
         assertEquals(400L, Energy.toEnergy(Energy.MG, 1));
         assertEquals(1000000L, Energy.toEnergy(Energy.DARK, 1));
         assertEquals(200000000L, Energy.toEnergy(Energy.AETHER, 1));
-        assertEquals(8000L, Energy.toEnergy(Energy.FIRE, 1));
-        assertEquals(16000L, Energy.toEnergy(Energy.ENERGY, 1));
+        assertEquals(8, Energy.kinds()); // TC 要素不纳入（要素与能量不是同一类别）
     }
 
     @Test

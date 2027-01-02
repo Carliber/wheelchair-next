@@ -5,7 +5,7 @@ package carliber.value;
  * 1 转 = 1 RF = 1 最小单位（用户口径 2027-01-02）。
  * 每 1 单位 = num/den 转（整数对，避免浮点；J=0.4 记 2/5）。
  * 依据 doc/energy-systems.md §6（javap 实证，配置默认值）。
- * 玩家魔力（MMM 角色资源）与 TC Vis 不纳入。
+ * 玩家魔力（MMM 角色资源）、TC Vis、TC 要素均不纳入（要素与能量不是同一类别，用户 2027-01-02）。
  */
 public final class Energy {
 
@@ -19,14 +19,12 @@ public final class Energy {
     public static final int MG = 5;     // MMM MagicEnergy: 1 = 400 转
     public static final int DARK = 6;   // MMM DarkEnergy: 1 = 1,000,000 转
     public static final int AETHER = 7; // MMM AetherEnergy: 1 = 200,000,000 转
-    public static final int FIRE = 8;   // TC 火要素: 4000 AE × 2 = 8000 转
-    public static final int ENERGY = 9; // TC 能量要素: 8000 AE × 2 = 16000 转
 
-    private static final long[] NUM = {1L, 4L, 2L, 2L, 10L, 400L, 1000000L, 200000000L, 8000L, 16000L};
-    private static final long[] DEN = {1L, 1L, 5L, 1L, 1L, 1L, 1L, 1L, 1L, 1L};
-    private static final String[] NAME = {"RF", "EU", "MEK", "AE", "MANA", "MG", "DARK", "AETHER", "FIRE", "ENERGY"};
+    private static final long[] NUM = {1L, 4L, 2L, 2L, 10L, 400L, 1000000L, 200000000L};
+    private static final long[] DEN = {1L, 1L, 5L, 1L, 1L, 1L, 1L, 1L};
+    private static final String[] NAME = {"RF", "EU", "MEK", "AE", "MANA", "MG", "DARK", "AETHER"};
     private static final String[] LABEL = {"RF 能量", "EU 能量", "Mek J", "AE 能量", "Botania 魔力",
-            "魔法能", "暗能", "以太能", "火要素", "能量要素"};
+            "魔法能", "暗能", "以太能"};
 
     private Energy() {}
 
