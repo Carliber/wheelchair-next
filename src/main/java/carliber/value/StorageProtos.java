@@ -27,6 +27,9 @@ public class StorageProtos extends WorldSavedData {
     /** sum of compressed serialized sizes — the budget metric */
     public long totalBytes = 0;
 
+    /** on-disk .dat of this object (for the pre-save .bak copy; null on the client) */
+    public java.io.File datFile;
+
     public StorageProtos() { super(NAME); }
     public StorageProtos(String name) { super(name); }
 
@@ -34,11 +37,13 @@ public class StorageProtos extends WorldSavedData {
         // perWorldStorage is per-dimension: always use the overworld copy
         net.minecraft.world.World w0 = net.minecraftforge.common.DimensionManager.getWorld(0);
         if (w0 != null) world = w0;
+        DatGuard.guardOnce(world, NAME); // bad/oversized file moved aside BEFORE MapStorage reads it
         StorageProtos d = (StorageProtos) world.perWorldStorage.loadData(StorageProtos.class, NAME);
         if (d == null) {
             d = new StorageProtos();
             world.perWorldStorage.setData(NAME, d);
         }
+        if (d.datFile == null) d.datFile = DatGuard.mapFile(world, NAME);
         return d;
     }
 
@@ -111,6 +116,7 @@ public class StorageProtos extends WorldSavedData {
 
     @Override
     public void writeToNBT(NBTTagCompound nbt) {
+        DatGuard.backup(datFile); // MapStorage truncates the .dat right after this call
         NBTTagList list = new NBTTagList();
         for (Map.Entry<String, ItemStack> en : protos.entrySet()) {
             try {

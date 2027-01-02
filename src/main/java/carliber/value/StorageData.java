@@ -55,6 +55,9 @@ public class StorageData extends WorldSavedData {
     /** separate prototype store; wired in get(world) */
     public StorageProtos protoStore;
 
+    /** on-disk .dat of this object (for the pre-save .bak copy; null on the client) */
+    public java.io.File datFile;
+
     /** old-format prototypes read from inline "p" — moved into the store on load */
     private final Map<String, ItemStack> legacyProtos = new LinkedHashMap<String, ItemStack>();
 
@@ -66,11 +69,13 @@ public class StorageData extends WorldSavedData {
         // route to the overworld copy so one storage serves the whole save
         net.minecraft.world.World w0 = net.minecraftforge.common.DimensionManager.getWorld(0);
         if (w0 != null) world = w0;
+        DatGuard.guardOnce(world, NAME); // bad/oversized file moved aside BEFORE MapStorage reads it
         StorageData d = (StorageData) world.perWorldStorage.loadData(StorageData.class, NAME);
         if (d == null) {
             d = new StorageData();
             world.perWorldStorage.setData(NAME, d);
         }
+        if (d.datFile == null) d.datFile = DatGuard.mapFile(world, NAME);
         d.protoStore = StorageProtos.get(world);
         d.migrateLegacyProtos();
         return d;
@@ -334,6 +339,7 @@ public class StorageData extends WorldSavedData {
 
     @Override
     public void writeToNBT(NBTTagCompound nbt) {
+        DatGuard.backup(datFile); // MapStorage truncates the .dat right after this call
         NBTTagList list = new NBTTagList();
         List<String> uids = new ArrayList<String>(counts.keySet());
         for (String uid : uids) {
