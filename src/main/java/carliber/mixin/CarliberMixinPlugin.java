@@ -20,7 +20,7 @@ public class CarliberMixinPlugin implements IMixinConfigPlugin {
 
     private static Boolean infinistackPresent;
 
-    private static boolean infinistackPresent() {
+    public static boolean infinistackPresent() {
         if (infinistackPresent == null) {
             try {
                 Class.forName("com.phasico.infinistack.InfiniStackMod", false, Launch.classLoader);

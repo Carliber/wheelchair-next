@@ -14,7 +14,7 @@ cmd /c "gradlew.bat runClient --offline --console=plain"     # dev 客户端（�
 Mac（**已打通，2026-11-30 实测**：compile ~4min 首建缓存；`~/.gradle`、`build/` 已存在，新机首跑仍需联网不能 `--offline`）：
 ```bash
 JAVA_HOME=~/.sdkman/candidates/java/8.0.504+1-zulu ./gradlew compileJava --console=plain   # 编译；PATH 默认是 java 21
-JAVA_HOME=$PWD/.jdks/jdk8u514-b01 ./gradlew runClient --console=plain                      # runClient 必须 x86_64 JDK（Rosetta）——LWJGL2 natives 无 arm64
+JAVA_HOME=$PWD/.jdks/jdk8u514-b01/Contents/Home ./gradlew runClient --console=plain      # runClient 必须 x86_64 JDK（Rosetta）——LWJGL2 natives 无 arm64；JAVA_HOME 要带 Contents/Home
 JAVA_HOME=~/.sdkman/candidates/java/8.0.504+1-zulu ./gradlew runServerSmoke --console=plain   # 无窗口服务端 smoke（2026-12-28）：dev dedicated server + FakePlayer 跑 store/take/dismantle/craft，~10s 自动关机；判据=`eclipse/logs/latest.log` 的 `[carliber-smoke] PASS 16 FAIL 0`（整合包环境另有 10 条可选断言，mod 缺席自动 skip 不计数），FAIL 则任务失败；首跑需 `eclipse/eula.txt` eula=true（已设）
 ```
 

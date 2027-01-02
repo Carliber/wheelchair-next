@@ -114,14 +114,28 @@ public class CarliberMod {
         if (cfg.hasChanged()) cfg.save();
 
         proxy.preInit(); // client: keybind O + task queue
-        // ported InfiniStack compat layer (MIT): load its config — reflective so
-        // the -source 1.6 main tree never needs the compat classes at compile time
-        try {
-            Class.forName("carliber.compat.infinistack.helper.Configurables")
-                    .getMethod("init", FMLPreInitializationEvent.class).invoke(null, e);
-        } catch (Throwable t) {
-            cpw.mods.fml.common.FMLLog.warning("[carliber] compat config init failed: %s",
-                    new Object[]{String.valueOf(t)});
+        // ported InfiniStack compat layer (MIT) — yields to the real InfiniStack when
+        // present (same class probe as CarliberMixinPlugin). Reflective so the
+        // -source 1.6 main tree never needs the compat classes at compile time.
+        if (!carliber.mixin.CarliberMixinPlugin.infinistackPresent()) {
+            try {
+                Class.forName("carliber.compat.helper.Configurables")
+                        .getMethod("init", FMLPreInitializationEvent.class).invoke(null, e);
+            } catch (Throwable t) {
+                cpw.mods.fml.common.FMLLog.warning("[carliber] compat config init failed: %s",
+                        new Object[]{String.valueOf(t)});
+            }
+            // compat instant-craft button handler: client-only, on the Forge bus (same
+            // registration as upstream InfiniStackMod.preInit)
+            if (e.getSide().isClient()) {
+                try {
+                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(
+                            Class.forName("carliber.compat.client.InstantCraftButtonHandler").newInstance());
+                } catch (Throwable t) {
+                    cpw.mods.fml.common.FMLLog.warning("[carliber] compat client handler register failed: %s",
+                            new Object[]{String.valueOf(t)});
+                }
+            }
         }
         carliber.item.ItemStaff staff = new carliber.item.ItemStaff();
         carliber.item.ItemStaff.STAFF = staff;
@@ -162,6 +176,17 @@ public class CarliberMod {
         // AE2 bridge cell: ME network reads/writes the carliber storage — item + handler
         // registration live in AeCompat.init (only when AE2 is present; silent skip otherwise)
         carliber.ae.AeCompat.init();
+        // compat instant-craft toggle packet (compat layer ships no @Mod; upstream
+        // InfiniStackMod.init registers the channel)
+        if (!carliber.mixin.CarliberMixinPlugin.infinistackPresent()) {
+            try {
+                Class.forName("carliber.compat.helper.network.NetworkHandler")
+                        .getMethod("init").invoke(null);
+            } catch (Throwable t) {
+                cpw.mods.fml.common.FMLLog.warning("[carliber] compat network init failed: %s",
+                        new Object[]{String.valueOf(t)});
+            }
+        }
         NetworkRegistry.INSTANCE.registerGuiHandler(this, proxy);
         // 手杖配方 = 与 vanilla 木铲完全一样 (X/#/#, X=木板)。两个配方共存于同一
         // 输入 — 这就是合成切换 (‹ ›) 的测试场景: 同输入多产物循环
