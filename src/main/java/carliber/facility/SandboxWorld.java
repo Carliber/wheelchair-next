@@ -25,10 +25,13 @@ public final class SandboxWorld extends World {
     public static final int BASE_Y = 100;
 
     public SandboxWorld() {
+        // 运行期 World 只有 (ISaveHandler, String, WorldSettings, WorldProvider, Profiler) 一支
+        // （2027-01-02 smoke 实测：World.class.getConstructors() 仅此法；编译期 forgeBin 两支都在，
+        //   调 WorldProvider 在前的写法运行期 NoSuchMethodError）
         super(new SandboxSaveHandler(new WorldInfo(settings(), "carliber-sandbox")),
                 "carliber-sandbox",
-                new WorldProviderSurface(),
                 settings(),
+                new WorldProviderSurface(),
                 new Profiler());
         this.provider.registerWorld(this);
         this.chunkProvider = new SandboxChunks(this);

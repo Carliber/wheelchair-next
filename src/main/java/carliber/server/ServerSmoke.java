@@ -425,6 +425,67 @@ public final class ServerSmoke {
         String perr = carliber.facility.FacilitySampler.resolveFishPool(new ItemStack(net.minecraft.init.Items.stick), pt);
         check("facility fishpool: non-bait rejected without Magic Metal (" + perr + ")", perr != null);
 
+        // [19] mob capture / release (生物仓库): 手杖普通态右键生物走 captureEntity，
+        //      facility release 走 releaseMob。断言语义 = S 与 captives 同步增减、
+        //      快照保真（羊色/血量/id）且瞬态键已剥、回放实体落世界。
+        //      已存量用相对量（smoke 世界跨运行保留），不假设 S==0 起点。
+        carliber.value.FacilityHub hub19 = carliber.value.FacilityHub.get();
+        carliber.value.FacilityLine old19 = null;
+        int s19 = 0, c19 = 0;
+        if (hub19 != null) for (int i = 0; i < hub19.lines.size(); i++) {
+            carliber.value.FacilityLine l = hub19.lines.get(i);
+            if ("mob".equals(l.type) && "Sheep".equals(l.subject)) { old19 = l; s19 = l.S; c19 = l.captives.size(); }
+        }
+        net.minecraft.entity.passive.EntitySheep sh1 = new net.minecraft.entity.passive.EntitySheep(w);
+        sh1.setFleeceColor(14);
+        sh1.setHealth(6.0F);
+        carliber.value.FacilityLine[] row19 = new carliber.value.FacilityLine[1];
+        String e19a = carliber.facility.FacilitySampler.captureEntity(w, sh1, row19);
+        net.minecraft.nbt.NBTTagCompound snap19 = null;
+        if (row19[0] != null && !row19[0].captives.isEmpty())
+            snap19 = (net.minecraft.nbt.NBTTagCompound) row19[0].captives.get(row19[0].captives.size() - 1);
+        boolean snapOk19 = snap19 != null && "Sheep".equals(snap19.getString("id"))
+                && snap19.hasKey("Color") && snap19.hasKey("Health")
+                && !snap19.hasKey("Pos") && !snap19.hasKey("Motion") && !snap19.hasKey("FallDistance");
+        check("mob capture: sheep -> S " + s19 + "->" + (row19[0] == null ? "?" : String.valueOf(row19[0].S))
+                        + ", captives " + c19 + "->" + (row19[0] == null ? "?" : String.valueOf(row19[0].captives.size()))
+                        + ", snapshot id/Color/Health/transient-stripped=" + snapOk19 + " err=" + e19a,
+                e19a == null && row19[0] != null && row19[0].S == s19 + 1 && row19[0].captives.size() == c19 + 1 && snapOk19);
+        // 第二只同注册名 → 合并到同一行（不新建行）
+        net.minecraft.entity.passive.EntitySheep sh2 = new net.minecraft.entity.passive.EntitySheep(w);
+        sh2.setFleeceColor(0);
+        String e19b = carliber.facility.FacilitySampler.captureEntity(w, sh2, row19);
+        check("mob capture: 2nd sheep merges same row (S=" + (row19[0] == null ? "?" : String.valueOf(row19[0].S)) + ")",
+                e19b == null && row19[0] != null && row19[0].S == s19 + 2 && row19[0].captives.size() == c19 + 2
+                        && (old19 == null || row19[0] == old19));
+        // 释放 1 只 → 实体落世界且羊色保真；再放 1 只 → S 回到起点（无原行则空行删除）
+        java.util.HashSet<Object> before19 = new java.util.HashSet<Object>(w.loadedEntityList);
+        String r19a = carliber.facility.FacilitySampler.releaseMob(w, (net.minecraft.entity.player.EntityPlayer) p, row19[0], 1);
+        Object spawned19 = null;
+        for (int i = 0; i < w.loadedEntityList.size(); i++) {
+            Object o = w.loadedEntityList.get(i);
+            if (!before19.contains(o)) { spawned19 = o; break; }
+        }
+        boolean spOk19 = spawned19 instanceof net.minecraft.entity.passive.EntitySheep
+                && ((net.minecraft.entity.passive.EntitySheep) spawned19).getFleeceColor() == 0;
+        if (spawned19 instanceof net.minecraft.entity.Entity) ((net.minecraft.entity.Entity) spawned19).setDead();
+        check("mob release: 1 sheep spawned (color kept=" + spOk19 + "), S -> " + (row19[0] == null ? "?" : String.valueOf(row19[0].S)) + " err=" + r19a,
+                r19a == null && spOk19 && row19[0] != null && row19[0].S == s19 + 1 && row19[0].captives.size() == c19 + 1);
+        before19.clear();
+        for (int i = 0; i < w.loadedEntityList.size(); i++) before19.add(w.loadedEntityList.get(i));
+        String r19b = carliber.facility.FacilitySampler.releaseMob(w, (net.minecraft.entity.player.EntityPlayer) p, row19[0], 1);
+        Object spawned19b = null;
+        for (int i = 0; i < w.loadedEntityList.size(); i++) {
+            Object o = w.loadedEntityList.get(i);
+            if (!before19.contains(o)) { spawned19b = o; break; }
+        }
+        if (spawned19b instanceof net.minecraft.entity.Entity) ((net.minecraft.entity.Entity) spawned19b).setDead();
+        boolean rowGone19 = old19 == null && hub19 != null && row19[0] != null && !hub19.lines.contains(row19[0]);
+        check("mob capture: hub ready", hub19 != null);
+        check("mob release all: back to baseline (S " + s19 + ", captives " + c19 + ") empty-row-removed=" + rowGone19 + " err=" + r19b,
+                r19b == null && row19[0] != null && row19[0].S == s19 && row19[0].captives.size() == c19
+                        && (old19 != null || rowGone19));
+
         adapterChecks();
     }
 

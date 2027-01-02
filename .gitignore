@@ -30,5 +30,6 @@ run-client.log*
 .jdks/
 .openidea/
 .carliber-ui/
+.playwright-mcp/
 modpack-world-backup-*/
 doc/
