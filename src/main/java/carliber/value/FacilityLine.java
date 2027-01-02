@@ -16,6 +16,7 @@ public final class FacilityLine {
     public static final int FORM_C = 2;   // 交互型：果实方块只能右键采
     public static final int FORM_MOB = 3; // 生物型：牧场/刷怪塔
     public static final int FORM_FISH = 4; // 钓鱼型：原版钓鱼 / 魔法金属钓鱼（每次 = 一次抛竿结算）
+    public static final int FORM_BEE = 5;  // 养蜂型：虚拟蜂箱（蜂后只做标记，每周期 1 个蜜脾）
 
     /** 一次求解、长期复用的掉落模板 */
     public static final class Template {
@@ -62,6 +63,10 @@ public final class FacilityLine {
         public int fishFood;
         /** 鱼池：已产未孵化的鱼子数 */
         public int fishEggs;
+        /** FORM_BEE（虚拟蜂箱）：蜂后只做标记，不消耗耐久 */
+        public boolean bee;
+        /** FORM_BEE：蜂后物品 meta（蜜脾 meta = beeDamage*2 或 *2+1，照 TileEntityBeehive.production 字节码） */
+        public int beeDamage;
         public int[] mobProdIds = new int[0];   // 试杀产物预览（仅 describe/list 展示；运行期每轮真掷）
         public int[] mobProdMetas = new int[0];
         public int[] mobProdCounts = new int[0];
@@ -105,6 +110,8 @@ public final class FacilityLine {
             nbt.setBoolean("fishbait", fishBait);
             nbt.setInteger("fishfood", fishFood);
             nbt.setInteger("fisheggs", fishEggs);
+            nbt.setBoolean("bee", bee);
+            nbt.setInteger("beedmg", beeDamage);
             nbt.setIntArray("mids", mobProdIds);
             nbt.setIntArray("mmetas", mobProdMetas);
             nbt.setIntArray("mcounts", mobProdCounts);
@@ -145,6 +152,8 @@ public final class FacilityLine {
             fishBait = nbt.getBoolean("fishbait");
             fishFood = nbt.getInteger("fishfood");
             fishEggs = nbt.getInteger("fisheggs");
+            bee = nbt.getBoolean("bee");
+            beeDamage = nbt.getInteger("beedmg");
             mobProdIds = nbt.getIntArray("mids");
             mobProdMetas = nbt.getIntArray("mmetas");
             mobProdCounts = nbt.getIntArray("mcounts");

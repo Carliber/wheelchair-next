@@ -40,6 +40,7 @@ public class CommandCarliber extends CommandBase {
         if (sub.equals("bot")) { handleBot(sender, args); return; }
         if (sub.equals("facility")) { facility(sender, args); return; }
         if (sub.equals("aecell")) { aecell(sender, args); return; }
+        if (sub.equals("xplock")) { xplock(sender, args); return; }
 
         if (!(sender instanceof EntityPlayerMP)) {
             sender.addChatMessage(new ChatComponentText("This subcommand needs a player. Try: /carliber dump|bot"));
@@ -282,8 +283,16 @@ public class CommandCarliber extends CommandBase {
      *   shop buy <uid> [n]       按最低价扣 MMM 金钱属性 + 物品入存储
      *   商品目录来自 ManaMetalAPI.NpcSuiteHumanMale/Female 的 storesList 汇总;mod 缺席报空目录。 */
     private void shop(EntityPlayerMP p, String[] args) {
+        carliber.mm.NpcShopIndex.setInfiniteMoney(p); // 金钱直接设 MMM 上限(9e18)；mod 缺席静默失败
         if (args.length < 2) {
-            p.addChatMessage(new ChatComponentText("usage: shop list [page] | shop buy <uid> [n]"));
+            p.addChatMessage(new ChatComponentText("usage: shop list [page] | shop buy <uid> [n] | shop money"));
+            return;
+        }
+        if (args[1].equals("money")) {
+            boolean ok = carliber.mm.NpcShopIndex.setInfiniteMoney(p);
+            p.addChatMessage(new ChatComponentText(ok
+                    ? "money = " + carliber.mm.NpcShopIndex.MONEY_MAX + " (MMM max)"
+                    : "money: MMM money unavailable"));
             return;
         }
         if (args[1].equals("list")) {
@@ -334,7 +343,7 @@ public class CommandCarliber extends CommandBase {
             p.addChatMessage(new ChatComponentText(r));
             return;
         }
-        p.addChatMessage(new ChatComponentText("usage: shop list [page] | shop buy <uid> [n]"));
+        p.addChatMessage(new ChatComponentText("usage: shop list [page] | shop buy <uid> [n] | shop money"));
     }
 
     /** /carliber take <uid> [n] — withdraw into the inventory (GUI batch path, quantize-first) */
@@ -507,6 +516,25 @@ public class CommandCarliber extends CommandBase {
      *  支持非玩家 sender（服务端控制台），此时跑在 overworld 上。 */
     /** /carliber aecell <inject|extract|list> [modid:name] [n] — drives the REAL bridge
      *  cell handler paths (same objects the AE2 network would use) for console verification. */
+    /** /carliber xplock [status|on|off|level <n>] — 运行时开关经验等级锁定（持久化写 carliber.cfg expLock.*） */
+    private void xplock(net.minecraft.command.ICommandSender p, String[] args) {
+        String op = args.length < 2 ? "status" : args[1];
+        if (op.equals("on")) CarliberMod.expLockEnabled = true;
+        else if (op.equals("off")) CarliberMod.expLockEnabled = false;
+        else if (op.equals("level")) {
+            if (args.length < 3) { say(p, "usage: xplock [status|on|off|level <n>]"); return; }
+            int v;
+            try { v = Integer.parseInt(args[2]); } catch (Exception e) { say(p, "bad level: " + args[2]); return; }
+            if (v < 0) { say(p, "bad level: " + args[2]); return; }
+            CarliberMod.expLockLevel = v;
+        } else if (!op.equals("status")) {
+            say(p, "usage: xplock [status|on|off|level <n>]");
+            return;
+        }
+        say(p, "xplock " + (CarliberMod.expLockEnabled ? "on" : "off") + " level=" + CarliberMod.expLockLevel
+                + " (runtime; edit carliber.cfg expLock.* to persist)");
+    }
+
     private void aecell(net.minecraft.command.ICommandSender p, String[] args) {
         // 框架：CELL 只在 AE2 在场时注册（AeCompat.init 成功分支）；缺席时零痕迹，响亮拒绝
         if (carliber.item.ItemAeCell.CELL == null) {
@@ -595,7 +623,7 @@ public class CommandCarliber extends CommandBase {
 
         if (op.equals("probe")) {
             if (args.length < 3) {
-                say(p, "usage: facility add <crop|tree|flower|fruit|mob|fish|fishpool> <uid|entityName> [群系]");
+                say(p, "usage: facility add <crop|tree|flower|fruit|mob|fish|fishpool|bee> <uid|entityName> [群系]");
                 return;
             }
             String uid = args[2];
@@ -623,6 +651,16 @@ public class CommandCarliber extends CommandBase {
                 say(p, carliber.facility.FacilitySampler.describe(tpl));
                 return;
             }
+            if ("bee".equals(type)) {
+                carliber.value.FacilityLine.Template tpl = new carliber.value.FacilityLine.Template();
+                ItemStack held = facilitySubject(world, uid);
+                if (held == null) { say(p, "no item for uid: " + uid); return; }
+                say(p, "probe bee " + uid);
+                String err = carliber.facility.FacilitySampler.resolveBee(held, tpl);
+                if (err != null) { say(p, "ERR: " + err); return; }
+                say(p, carliber.facility.FacilitySampler.describe(tpl));
+                return;
+            }
             ItemStack subject = facilitySubject(world, uid);
             if (subject == null) {
                 say(p, "no item for uid: " + uid + " (store it first or use modid:name@meta)");
@@ -644,7 +682,7 @@ public class CommandCarliber extends CommandBase {
             if (args.length >= 4) { type = args[2]; uid = args[3]; }
             else if (args.length == 3) { type = "crop"; uid = args[2]; }
             else {
-                say(p, "usage: facility add <crop|tree|flower|fruit|mob|fish|fishpool> <uid|entityName> [群系]");
+                say(p, "usage: facility add <crop|tree|flower|fruit|mob|fish|fishpool|bee> <uid|entityName> [群系]");
                 return;
             }
             if ("mob".equals(type)) {
@@ -673,6 +711,26 @@ public class CommandCarliber extends CommandBase {
                 String err = "fish".equals(type)
                         ? carliber.facility.FacilitySampler.resolveFishRod(held, water, l.tpl)
                         : carliber.facility.FacilitySampler.resolveFishPool(held, l.tpl);
+                if (err != null) { say(p, "add failed: " + err); return; }
+                hub.lines.add(l);
+                hub.markDirty();
+                say(p, "added #" + hub.lines.size() + " " + carliber.facility.FacilitySampler.describe(l.tpl));
+                return;
+            }
+            if ("bee".equals(type)) {
+                // 虚拟蜂箱：uid=蜂后（女王蜂），只做标记、不消耗（用户 2027-01-02 口径）
+                ItemStack held = facilitySubject(world, uid);
+                if (held == null) {
+                    say(p, "no item for uid: " + uid + " (store it first or use modid:name@meta)");
+                    return;
+                }
+                carliber.value.FacilityLine l = new carliber.value.FacilityLine();
+                l.type = "bee";
+                l.subject = uid;
+                l.form = carliber.value.FacilityLine.FORM_BEE;
+                l.cap = Math.max(1, CarliberMod.facilityCap);
+                l.period = Math.max(1, CarliberMod.facilityPeriodTicks);
+                String err = carliber.facility.FacilitySampler.resolveBee(held, l.tpl);
                 if (err != null) { say(p, "add failed: " + err); return; }
                 hub.lines.add(l);
                 hub.markDirty();

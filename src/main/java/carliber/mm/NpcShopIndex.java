@@ -83,6 +83,7 @@ public final class NpcShopIndex {
                 collect(list.get(i), map);
             }
         }
+        sampleStoreTypes(map);
         catalog = map;
     }
 
@@ -96,7 +97,11 @@ public final class NpcShopIndex {
             return;
         }
         if (!(stores instanceof List)) return;
-        List<?> l = (List<?>) stores;
+        collectCommodities((List<?>) stores, map);
+    }
+
+    /** Icommodity 列表 → 并入目录（同 uid 取更低价）。 */
+    private static void collectCommodities(List<?> l, Map<String, Entry> map) {
         for (int i = 0; i < l.size(); i++) {
             Object c = l.get(i);
             if (c == null) continue;
@@ -111,6 +116,137 @@ public final class NpcShopIndex {
             }
             if (stack == null || stack.getItem() == null || price == null || price.longValue() <= 0) continue;
             merge(map, StorageData.uidOf(stack), stack, price.longValue());
+        }
+    }
+
+    /** MMM 实证（7.5.0-2 / 8.0.7）：静态 NpcSuite.storesList 全为 null（addNpcUseRandomStore 传 null），
+     *  商品由 NpcStoreType.getItems(type, Random) 按店型给出：84 个店型里 83 个是固定商品表（Random 未用），
+     *  只有 potFood（烹饪锅菜品）按 Random 抽 3~6 道随机菜。所以每店型调一次即得固定表；
+     *  potFood 直接按池枚举 33 道菜（{@link #potFoodPool}）——全程无随机采样。mod 缺席/方法移位静默跳过。 */
+    private static void sampleStoreTypes(Map<String, Entry> map) {
+        Class<?> type;
+        Object[] values;
+        Method getItems;
+        try {
+            type = Class.forName("project.studio.manametalmod.npc.NpcStoreType");
+            values = (Object[]) type.getMethod("values").invoke(null);
+            getItems = type.getMethod("getItems", type, java.util.Random.class);
+        } catch (Throwable t) {
+            return;
+        }
+        for (int i = 0; i < values.length; i++) {
+            try {
+                Object a = getItems.invoke(null, values[i], new java.util.Random(0L));
+                Object b = getItems.invoke(null, values[i], new java.util.Random(1L));
+                // 两次结果一致 = 固定商品表（83/84 个店型）；不一致 = 随机装备店（品质/颜色/强化值/价格随机，
+                // 走 ItemStrengthenHelp.getItems → 本来就没有固定目录，不收）或 potFood（由 potFoodPool 枚全池）
+                if (a instanceof List && sameUids((List<?>) a, b)) collectCommodities((List<?>) a, map);
+            } catch (Throwable t) {
+                // 单店型失败跳过
+            }
+        }
+        potFoodPool(map);
+        bestGearSets(map);
+    }
+
+    /** 强化装备店（3 个级别 × 12 件，ItemStrengthenHelp.getItems(level, Random)）的属性最高一套：
+     *  品质取商店可出最高 Sophisticated（getItemQualitys(false,false) 只出 Junk/Normal/Rare/Sophisticated），
+     *  附魔等级 30、extra_attack 20、两个展示值 50/50、外观值 9（各参数在 getItems 里的上界），
+     *  价格 = money[level] + money[level]*20*0.1f（原公式）。
+     *  附魔：getRandomWeaponColor 内部会随机附魔 → 调用后把 ench/StoredEnchantments 标签清掉（用户口径：不要附魔，
+     *  比随机附魔更确定；要「全部可附魔全打上」需另枚举 canApply 附魔）。 */
+    private static void bestGearSets(Map<String, Entry> map) {
+        try {
+            Class<?> h = Class.forName("project.studio.manametalmod.rpg.ItemStrengthenHelp");
+            Class<?> q = Class.forName("project.studio.manametalmod.api.Quality");
+            Object best = q.getField("Sophisticated").get(null);
+            Method gen = h.getMethod("getRandomWeaponColor", net.minecraft.item.Item.class,
+                    int.class, int.class, int.class, int.class, int.class, q, int.class, java.util.Random.class);
+            int[] colors = (int[]) h.getField("colors").get(null);
+            int[] money = (int[]) h.getField("money").get(null);
+            String[] parts = {"sword", "dagger", "hammer", "Bow", "BlowingArrows", "book",
+                    "MagicWand", "sickle", "fan", "Shortcane", "Katana", "Javelin"};
+            Method npcWeapon = h.getMethod("getNpcWeapon", int.class);
+            for (int level = 0; level < 3 && level < money.length; level++) {
+                Object tools = npcWeapon.invoke(null, Integer.valueOf(level));
+                long price = (long) ((float) money[level] + (float) money[level] * 20f * 0.1f);
+                for (int p = 0; p < parts.length; p++) {
+                    try {
+                        Object item = tools.getClass().getField(parts[p]).get(tools);
+                        if (!(item instanceof net.minecraft.item.Item)) continue;
+                        Object st = gen.invoke(null, item, Integer.valueOf(colors[colors.length - 1]),
+                                Integer.valueOf(30), Integer.valueOf(20), Integer.valueOf(50),
+                                Integer.valueOf(50), best, Integer.valueOf(9),
+                                new java.util.Random((long) level * 100 + p));
+                        if (st instanceof ItemStack && ((ItemStack) st).getItem() != null) {
+                            ItemStack s = (ItemStack) st;
+                            if (s.getTagCompound() != null) {
+                                s.getTagCompound().removeTag("ench");
+                                s.getTagCompound().removeTag("StoredEnchantments");
+                            }
+                            merge(map, StorageData.uidOf(s), s, price);
+                        }
+                    } catch (Throwable t) {
+                        // 单个部件失败跳过
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            // mod 缺席 / 结构变化
+        }
+    }
+
+    /** 两次 getItems 结果是否为同一组商品（uid 集合相等）——用于区分固定表与随机生成店。 */
+    private static boolean sameUids(List<?> a, Object b) {
+        if (!(b instanceof List)) return false;
+        List<?> l2 = (List<?>) b;
+        if (a.size() != l2.size()) return false;
+        java.util.Set<String> s1 = new java.util.HashSet<String>();
+        java.util.Set<String> s2 = new java.util.HashSet<String>();
+        for (int i = 0; i < a.size(); i++) {
+            String u1 = uidOfCommodity(a.get(i));
+            String u2 = uidOfCommodity(l2.get(i));
+            if (u1 == null || u2 == null) return false;
+            s1.add(u1);
+            s2.add(u2);
+        }
+        return s1.equals(s2);
+    }
+
+    private static String uidOfCommodity(Object c) {
+        if (c == null) return null;
+        try {
+            Object st = invoke(c, "getItem");
+            if (st instanceof ItemStack && ((ItemStack) st).getItem() != null) {
+                return StorageData.uidOf((ItemStack) st);
+            }
+        } catch (Throwable t) {
+            // 忽略
+        }
+        return null;
+    }
+
+    /** potFood 店：getItems 的随机分支从 `TileEntityPot.getFoodCopy(seed, 2, 3, FoodTaste.Salt)`
+     *  （seed = nextInt(34) 且 0 跳过 → 1..33）抽菜、每条定价 4500 → 直接枚举 33 个种子拿全池。 */
+    private static void potFoodPool(Map<String, Entry> map) {
+        try {
+            Class<?> pot = Class.forName("project.studio.manametalmod.produce.cuisine.TileEntityPot");
+            Class<?> taste = Class.forName("project.studio.manametalmod.produce.cuisine.FoodTaste");
+            Object salt = taste.getField("Salt").get(null);
+            Method foodCopy = pot.getMethod("getFoodCopy", int.class, int.class, int.class, taste);
+            for (int seed = 1; seed <= 33; seed++) {
+                try {
+                    Object st = foodCopy.invoke(null, Integer.valueOf(seed), Integer.valueOf(2),
+                            Integer.valueOf(3), salt);
+                    if (st instanceof ItemStack && ((ItemStack) st).getItem() != null) {
+                        merge(map, StorageData.uidOf((ItemStack) st), (ItemStack) st, 4500L);
+                    }
+                } catch (Throwable t) {
+                    // 单个种子失败跳过
+                }
+            }
+        } catch (Throwable t) {
+            // mod 缺席 / 结构变化
         }
     }
 
@@ -158,42 +294,34 @@ public final class NpcShopIndex {
         return new ArrayList<Entry>(all.subList(from, to));
     }
 
-    // ---------- 购买:扣 MMM 金钱属性(NbtMoney) + 入轮椅存储 ----------
+    // ---------- 购买:金钱设上限(无限钱) + 入轮椅存储 ----------
+
+    /** MMM 金钱上限（javap 实证 NbtMoney.add/tryAddMoney/addMoney：9000000000000000000L，超限钳到它）。 */
+    public static final long MONEY_MAX = 9000000000000000000L;
+
+    /** 把玩家的 MMM 金钱属性设为上限（无限钱，9e18）；mod 缺席/写失败返回 false。 */
+    public static boolean setInfiniteMoney(net.minecraft.entity.player.EntityPlayer p) {
+        Object money = moneyOf(p);
+        return money != null && setMoney(money, MONEY_MAX);
+    }
 
     /**
-     * 买 n 件(用户拍板:全部商品直接可买,价格取最低价)。
-     *
-     * 金钱 = MMM.getEntityNBT(player).money : NbtMoney(玩家实体属性,不是物品);
-     * 只有 addMoney/getMoney/setMoneyToZero,没有 removeMoney → 直接写 protected long money,
-     * 再调 Update() 让客户端同步(不同步 = 界面金额错乱)。
-     * 顺序:先判余额 → 扣钱 → 入库;入库被拒(类型上限/NBT 超限)则把钱回补,账本回起点。
+     * 买 n 件（用户拍板：全部商品直接可买；价格无意义——圆石∞ 卖当铺就无限钱）。
+     * 购买时把 MMM 金钱直接设为上限 MONEY_MAX（9e18），不判余额、不扣钱，只入轮椅存储。
+     * 金钱 = MMM.getEntityNBT(player).money（NbtMoney，protected long money），直接写字段并调 Update() 同步。
      */
     public static String buy(net.minecraft.entity.player.EntityPlayer p, Entry e, int n,
                              carliber.value.StorageData st) {
         if (e == null) return "no such item in shop";
         if (n < 1) n = 1;
-        long total = e.price * (long) n;
-        if (total < 0) return "price overflow";
         Object money = moneyOf(p);
         if (money == null) return "MMM money unavailable (mod absent or not a player)";
-        long have;
-        try {
-            Object h = invoke(money, "getMoney");
-            if (!(h instanceof Long)) return "MMM money unavailable";
-            have = ((Long) h).longValue();
-        } catch (Throwable t) {
-            return "MMM money read failed: " + t;
-        }
-        if (have < total) return "not enough money: need " + total + " have " + have;
-        if (!setMoney(money, have - total)) return "MMM money write failed";
+        setMoney(money, MONEY_MAX); // 金钱设上限（无限）
         ItemStack give = e.stack.copy();
         give.stackSize = n;
         String err = st.deposit(give);
-        if (err != null) {
-            setMoney(money, have); // 回补:入库被拒则钱不动
-            return "failed: " + err + " (money refunded)";
-        }
-        return "bought " + n + "x " + give.getUnlocalizedName() + " for " + total + " (left " + (have - total) + ")";
+        if (err != null) return "failed: " + err;
+        return "bought " + n + "x " + give.getUnlocalizedName() + " (money set to " + MONEY_MAX + ")";
     }
 
     /** MMM.getEntityNBT(player).money → NbtMoney 实例;不可用返回 null。 */

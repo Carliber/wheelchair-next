@@ -84,6 +84,9 @@ public final class ServerSmoke {
         carliber.CommandCarliber cmd = new carliber.CommandCarliber();
         StorageData st = StorageData.get(w);
 
+        // 配方条数全量统计（早于下面注册的测试边，日志 `[carliber] recipe stat(s)` 行；不改断言）
+        cmd.processCommand(p, new String[]{"station", "stats"});
+
         // [1] store: hold 64 stone -> /carliber store
         String stone = StorageData.uidOf(new ItemStack(Blocks.stone, 1));
         long s0 = st.count(stone);
@@ -399,8 +402,13 @@ public final class ServerSmoke {
         boolean lockedBefore = shub != null && shub.isUnlocked("MMM 暗能律令");
         cmd.processCommand(p, new String[]{"station", "unlock", "mmm_darkitem"});
         boolean lockedAfter = shub != null && shub.isUnlocked("MMM 暗能律令");
-        check("station: mod-absent station is not unlockable and stays silent (before=" + lockedBefore
-                        + " after=" + lockedAfter + ")", lockedBefore == lockedAfter && mmmDark == 0);
+        if (mmmDark == 0) {
+            check("station: mod-absent station is not unlockable and stays silent (before=" + lockedBefore
+                    + " after=" + lockedAfter + ")", lockedBefore == lockedAfter);
+        } else {
+            // mod 在场时这条断言不适用(站可用且可解锁);真整合包环境走这里
+            check("station: mod-absent probe skipped (Magic Metal present, dark=" + mmmDark + " recipe(s))", true);
+        }
 
         // [18] fishing facility — vanilla rod must really settle (Forge FishingHooks, no mod needed);
         //      a MMM rod must refuse loudly while Magic Metal is absent (no silent empty line)
@@ -485,6 +493,43 @@ public final class ServerSmoke {
         check("mob release all: back to baseline (S " + s19 + ", captives " + c19 + ") empty-row-removed=" + rowGone19 + " err=" + r19b,
                 r19b == null && row19[0] != null && row19[0].S == s19 && row19[0].captives.size() == c19
                         && (old19 != null || rowGone19));
+
+        // [20] exp lock: 多出自动存入 xp 资源 / 等级不足自动取回 / 存储不足补到最大
+        {
+            StorageData st20 = StorageData.get(w);
+            long xp20 = st20.countRes("xp");
+            int lockLv = 30;
+            long target20 = carliber.value.XpMath.xpForLevel(lockLv);
+            p.experienceLevel = 50;
+            p.experience = 0.0F;
+            long cur20 = carliber.value.XpMath.totalXpOf(p);
+            long moved20 = carliber.value.XpMath.lockToLevel(p, st20, lockLv);
+            long expectDelta20 = cur20 - target20;
+            boolean okA20 = p.experienceLevel == lockLv && Math.abs(p.experience) < 1e-4F
+                    && moved20 == expectDelta20 && st20.countRes("xp") == xp20 + expectDelta20;
+            p.experienceLevel = 0;
+            p.experience = 0.0F;
+            long movedB20 = carliber.value.XpMath.lockToLevel(p, st20, lockLv);
+            boolean okB20 = p.experienceLevel == lockLv && Math.abs(p.experience) < 1e-4F
+                    && movedB20 == -target20 && st20.countRes("xp") == xp20 + expectDelta20 - target20;
+            p.experienceLevel = 0;
+            p.experience = 0.0F;
+            long cur20c = st20.countRes("xp");
+            if (cur20c > 0) st20.takeRes("xp", cur20c);
+            st20.addRes("xp", target20 / 2);
+            long movedC20 = carliber.value.XpMath.lockToLevel(p, st20, lockLv);
+            long got20 = carliber.value.XpMath.totalXpOf(p);
+            boolean okC20 = movedC20 == -(target20 / 2) && st20.countRes("xp") == 0
+                    && Math.abs(got20 - target20 / 2) <= 1;
+            p.experienceLevel = 0;
+            p.experience = 0.0F;
+            long cur20d = st20.countRes("xp");
+            if (cur20d > 0) st20.takeRes("xp", cur20d);
+            if (xp20 > 0) st20.addRes("xp", xp20);
+            check("exp lock: 50→30 存入 " + expectDelta20 + " / 补到 30 取 " + target20
+                    + " / 存储不足补到最大 " + (target20 / 2) + " (got " + got20 + ")",
+                    okA20 && okB20 && okC20);
+        }
 
         adapterChecks();
     }
@@ -573,15 +618,52 @@ public final class ServerSmoke {
                 check("MMM NPC 商店目录: " + n + " item(s), lowest e.g. " + e.uid + " @" + e.price, e.price > 0);
             }
         } catch (Throwable t) { absent("MMM NPC 商店目录", t); }
-        // Advanced Botany: AdvancedBotanyAPI.advancedPlateRecipes: List<RecipeAdvancedPlate>(getOutput)
+        // MMM 虚拟蜂箱(养蜂设施): 蜂后只做标记; 12 分支(不产幼虫) + 花粉/财宝/养蜂币
         try {
-            Object l = Class.forName("ab.api.AdvancedBotanyAPI").getField("advancedPlateRecipes").get(null);
-            checkAdapter("Advanced Botany 高级符文板 adapter", outputOf(firstEntry(l)), "Advanced Botany ");
+            Class.forName("project.studio.manametalmod.ManaMetalAPI"); // dev 缺席→absent(mod absent)
+            Class<?> bee = Class.forName("project.studio.manametalmod.produce.beekeeping.BeekeepingCore");
+            ItemStack queen = new ItemStack((Item) bee.getField("beequeen1").get(null), 1, 0);
+            Item hive = (Item) bee.getField("honeycomb").get(null);
+            Item pollen = (Item) bee.getField("Pollen").get(null);
+            Item larva = (Item) bee.getField("beelarva").get(null);
+            Item coin = (Item) Class.forName("project.studio.manametalmod.itemAndBlockCraft.ItemCraft10")
+                    .getField("ItemCoins").get(null);
+            carliber.value.FacilityLine.Template tpl = new carliber.value.FacilityLine.Template();
+            String err = carliber.facility.FacilitySampler.resolveBee(queen, tpl);
+            if (err != null) check("MMM 虚拟蜂箱 resolve 失败: " + err, false);
+            else {
+                carliber.value.FacilityLine line = new carliber.value.FacilityLine();
+                line.form = carliber.value.FacilityLine.FORM_BEE;
+                line.tpl = tpl;
+                int nHive = 0, nPollen = 0, nCoin = 0, nBad = 0;
+                for (int k = 0; k < 400; k++) {
+                    java.util.List<ItemStack> out = new java.util.ArrayList<ItemStack>();
+                    carliber.facility.FacilitySampler.settle(line, out);
+                    for (int j = 0; j < out.size(); j++) {
+                        ItemStack s = out.get(j);
+                        if (s.getItem() == hive && s.stackSize == 1
+                                && (s.getItemDamage() == 0 || s.getItemDamage() == 1)) nHive++;
+                        else if (s.getItem() == pollen && s.stackSize == 2) nPollen++;
+                        else if (s.getItem() == coin && s.stackSize == 2) nCoin++;
+                        else nBad++;
+                    }
+                    if (out.size() > 0 && out.get(0).getItem() == larva) nBad++;
+                }
+                check("MMM 虚拟蜂箱 400 轮: 蜜脾=" + nHive + " 花粉=" + nPollen + " 硬币=" + nCoin
+                        + " 非预期=" + nBad, nHive > 0 && nPollen > 0 && nCoin > 0 && nBad == 0);
+            }
+        } catch (Throwable t) { absent("MMM 虚拟蜂箱", t); }
+        // Advanced Botany: 该表在 StationIndex.compat(不在 reverseRecipes 视图),按系统名条数断言
+        try {
+            Class.forName("ab.api.AdvancedBotanyAPI"); // mod absent → CNFE → skip
+            int n = carliber.station.StationIndex.recipesFor("Advanced Botany 高级符文板").size();
+            check("Advanced Botany 高级符文板 adapter [" + n + " recipe(s)]", n > 0);
         } catch (Throwable t) { absent("Advanced Botany 高级符文板 adapter", t); }
-        // WitchingGadgets: SpinningRecipe.recipeList: List<SpinningRecipe>(getOutput)
+        // WitchingGadgets: 表在 StationIndex.compat(不在 reverseRecipes 视图),按系统名条数断言
         try {
-            Object l = Class.forName("witchinggadgets.common.util.recipe.SpinningRecipe").getField("recipeList").get(null);
-            checkAdapter("WitchingGadgets 纺车 adapter", outputOf(firstEntry(l)), "WitchingGadgets ");
+            Class.forName("witchinggadgets.common.util.recipe.SpinningRecipe"); // mod absent → CNFE → skip
+            int n = carliber.station.StationIndex.recipesFor("WitchingGadgets 纺车").size();
+            check("WitchingGadgets 纺车 adapter [" + n + " recipe(s)]", n > 0);
         } catch (Throwable t) { absent("WitchingGadgets 纺车 adapter", t); }
         // Mek: RecipeHandler$Recipe.values()[i].get(): HashMap -> MachineRecipe.recipeOutput(ItemStackOutput).output (first non-empty enum)
         try {
@@ -624,10 +706,18 @@ public final class ServerSmoke {
         return null;
     }
 
-    /** IRecipe entry -> getRecipeOutput() (outputOf only knows getOutput/getPrimaryOutput; TC/Avaritia entries go through the interface). */
+    /** recipe entry -> 产物: vanilla IRecipe 走接口,其余(TC IArcaneRecipe 等)反射 getRecipeOutput。 */
     private static ItemStack recipeOutputOf(Object entry) {
-        return entry instanceof net.minecraft.item.crafting.IRecipe
-                ? ((net.minecraft.item.crafting.IRecipe) entry).getRecipeOutput() : null;
+        if (entry == null) return null;
+        if (entry instanceof net.minecraft.item.crafting.IRecipe) {
+            return ((net.minecraft.item.crafting.IRecipe) entry).getRecipeOutput();
+        }
+        try {
+            Object o = entry.getClass().getMethod("getRecipeOutput").invoke(entry);
+            return o instanceof ItemStack ? (ItemStack) o : null;
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     /** Entry -> primary ItemStack output: getter getPrimaryOutput/getOutput, else public field output/items[0]. */

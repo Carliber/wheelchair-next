@@ -65,6 +65,9 @@ public class CarliberMod {
     public static boolean craftCustomDefaults = true;
     /** craft: handwritten conversion edges "carrier | input,input | output" (CustomEdges, doc/craft-design.md §4.2) */
     public static String[] craftCustom = new String[0];
+    /** exp lock: fix vanilla experience level (excess auto-banked into / shortfall auto-withdrawn from storage "xp") */
+    public static boolean expLockEnabled = false;
+    public static int expLockLevel = 30;
 
     public static SimpleNetworkWrapper network;
 
@@ -108,6 +111,10 @@ public class CarliberMod {
               + " res:<key>[*n] resource ledger (mana, xp, aspect:<tag>)\n"
               + "output must be an item token; *n = per-run amount (default 1). Craft-only, never dismantled."
               + " Lines starting with # are comments").getStringList(); // 不走 cfg.getStringList:它在此 Forge 写出 custom { S:craft } 段名对调(2026-12-28 实测)
+        expLockEnabled = cfg.get("expLock", "enabled", false,
+                "Exp lock: keep every online player at expLock.level; excess xp is banked into storage 'xp', shortfall withdrawn (best effort)").getBoolean(false);
+        expLockLevel = Math.max(0, cfg.get("expLock", "level", 30,
+                "Exp lock target vanilla experience level").getInt());
         carliber.value.AccelHub.setDeny(cfg.get("accel", "deny", new String[0],
                 "Acceleration marks never extra-tick these blocks (one block registry name per line).\n"
               + "Keep energy-transfer blocks here: extra ticks amplify their own loop; '#' lines are comments").getStringList());
@@ -171,6 +178,8 @@ public class CarliberMod {
         carliber.value.AccelHub.install();
         // virtual facility cycle (crop/tree/flower/fruit lines)
         carliber.server.FacilityTick.install();
+        // exp lock: fix vanilla experience level, auto bank/withdraw storage "xp" (cfg expLock.enabled)
+        carliber.server.XpLockTick.install();
         // headless dedicated-server smoke (-Dcarliber.smoke=1, gradle runServerSmoke)
         carliber.server.ServerSmoke.install();
         // AE2 bridge cell: ME network reads/writes the carliber storage — item + handler

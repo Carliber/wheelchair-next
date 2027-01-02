@@ -483,6 +483,10 @@ public final class FacilitySampler {
     /** 一株一轮结算，产出塞进 out（真掷，不使用期望值）。mob = 沙箱击杀一个个体 */
     public static void settle(FacilityLine line, List<ItemStack> out) {
         FacilityLine.Template t = line.tpl;
+        if (t.bee) {
+            settleBee(line, t, out);
+            return;
+        }
         if (t.fishBait) {
             settleFishPool(line, t, out);
             return;
@@ -649,6 +653,27 @@ public final class FacilitySampler {
         return null;
     }
 
+    /**
+     * 虚拟蜂箱求解（养蜂设施，用户 2027-01-02 口径）：蜂后只做标记，不消耗耐久/不扣花/无档位/不产幼虫，
+     * 只产主产物蜜脾。蜂后 meta（damage）决定蜜脾 meta（TileEntityBeehive.production 字节码实证）。
+     */
+    public static String resolveBee(ItemStack queen, FacilityLine.Template out) {
+        if (queen == null || queen.getItem() == null) return "蜂后为空";
+        try {
+            Class<?> c = Class.forName("project.studio.manametalmod.produce.beekeeping.ItemBeeQueen");
+            if (!c.isInstance(queen.getItem())) return "不是蜂后：需魔法金属女王蜂（ItemBeeQueen）";
+        } catch (Throwable t) {
+            return "魔法金属未加载（ItemBeeQueen 不存在）";
+        }
+        if (mmmBeeItem("honeycomb") == null) return "魔法金属蜂巢物品缺失（BeekeepingCore.honeycomb）";
+        if (mmmBeeItem("Pollen") == null) return "魔法金属花粉物品缺失（BeekeepingCore.Pollen）";
+        if (mmmBeeTreasure() == null) return "魔法金属生产宝藏物品缺失（TreasurehuntCore.ItemProduceTreasure）";
+        if (mmmBeeCoin(2) == null) return "魔法金属养蜂硬币不可用（ItemCoinSpecial.CoinTypes.Bee）";
+        out.bee = true;
+        out.beeDamage = queen.getItemDamage();
+        return null;
+    }
+
     /** 虚拟鱼池求解：只要物品是 MMM 鱼饵（ItemFishBait，静态 getpower(meta)）就算通过。 */
     public static String resolveFishPool(ItemStack bait, FacilityLine.Template out) {
         if (bait == null || bait.getItem() == null) return "鱼饵为空";
@@ -713,6 +738,73 @@ public final class FacilitySampler {
         while (t.fishEggs >= per) {
             t.fishEggs -= per;
             out.add(new ItemStack(life, 1, 0));
+        }
+    }
+
+    /**
+     * 虚拟蜂箱结算：照 TileEntityBeehive.production 的 12 分支（去掉幼虫）：
+     * 0=幼虫（用户口径不产 → 空过）；1=花粉×2；2..11 → 1/200000 财宝 meta 6/7，否则蜜脾 meta=damage*2 或 *2+1；
+     * 每次成功产出附 2 个养蜂硬币（原版 coin_count+=2 上限 200/400 的简化直发）。
+     */
+    private static void settleBee(FacilityLine line, FacilityLine.Template t, List<ItemStack> out) {
+        Item hc = mmmBeeItem("honeycomb");
+        if (hc == null) {
+            line.error = "魔法金属蜂巢物品缺失";
+            return;
+        }
+        int r = RAND.nextInt(12);
+        if (r == 0) return; // 原版幼虫分支；用户口径「不产出幼虫」→ 空过（不给金币）
+        if (r == 1) {
+            Item pollen = mmmBeeItem("Pollen");
+            if (pollen == null) { line.error = "魔法金属花粉物品缺失"; return; }
+            out.add(new ItemStack(pollen, 2));
+        } else if (RAND.nextInt(200000) == 0) {
+            Item treasure = mmmBeeTreasure();
+            if (treasure == null) { line.error = "魔法金属生产宝藏物品缺失"; return; }
+            out.add(new ItemStack(treasure, 1, 6 + RAND.nextInt(2)));
+        } else {
+            out.add(new ItemStack(hc, 1, t.beeDamage * 2 + RAND.nextInt(2)));
+        }
+        ItemStack coin = mmmBeeCoin(2);
+        if (coin == null) line.error = "魔法金属养蜂硬币不可用";
+        else out.add(coin);
+    }
+
+    private static Item mmmBeeTreasure() {
+        try {
+            Object v = Class.forName("project.studio.manametalmod.treasurehunt.TreasurehuntCore")
+                    .getField("ItemProduceTreasure").get(null);
+            return v instanceof Item ? (Item) v : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 养蜂硬币：ItemCoinSpecial.getTheCoinDropItems(CoinTypes.Bee, n) = new ItemStack(ItemCoins, n, Bee.ordinal())。 */
+    private static ItemStack mmmBeeCoin(int n) {
+        try {
+            Class<?> ct = Class.forName("project.studio.manametalmod.items.ItemCoinSpecial$CoinTypes");
+            Object bee = null;
+            Object[] vals = ct.getEnumConstants();
+            for (int i = 0; vals != null && i < vals.length; i++) {
+                if ("Bee".equals(((Enum<?>) vals[i]).name())) bee = vals[i];
+            }
+            if (bee == null) return null;
+            Object v = Class.forName("project.studio.manametalmod.items.ItemCoinSpecial")
+                    .getMethod("getTheCoinDropItems", ct, int.class).invoke(null, bee, Integer.valueOf(n));
+            return v instanceof ItemStack ? (ItemStack) v : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static Item mmmBeeItem(String field) {
+        try {
+            Object v = Class.forName("project.studio.manametalmod.produce.beekeeping.BeekeepingCore")
+                    .getField(field).get(null);
+            return v instanceof Item ? (Item) v : null;
+        } catch (Throwable t) {
+            return null;
         }
     }
 
@@ -958,7 +1050,11 @@ public final class FacilitySampler {
     /** probe 输出：模板摘要，供 /carliber facility probe 打印 */
     public static String describe(FacilityLine.Template t) {
         StringBuilder sb = new StringBuilder();
-        if (t.fish) {
+        if (t.bee) {
+            sb.append("虚拟蜂箱 · 每周期 12 分支：蜜脾 meta=").append(t.beeDamage * 2).append('/')
+                    .append(t.beeDamage * 2 + 1).append("、花粉×2、1/200000 财宝、不产幼虫 + 每次成功附 2 养蜂币")
+                    .append("（蜂后只做标记不消耗）");
+        } else if (t.fish) {
             sb.append(describeFish(t));
         } else if (t.mob) {
             sb.append("生物 ").append(t.mobName).append(t.shearable ? " 剪毛+击杀" : " 击杀")

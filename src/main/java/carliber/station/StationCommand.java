@@ -1,8 +1,11 @@
 package carliber.station;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import cpw.mods.fml.common.FMLLog;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentText;
@@ -15,6 +18,7 @@ import carliber.value.StorageData;
  * <pre>
  *   station                       站列表（解锁状态 + 配方数 + 成本）
  *   station list                  同上
+ *   station stats                 按配方类型（Recipe.system）统计条数，降序
  *   station info &lt;id&gt;             站详情（成本 + 前 10 条配方）
  *   station unlock &lt;id&gt;           扣控制器方块 ×1 解锁（不够零变动；控制器物品缺失 → 免成本解锁）
  *   station &lt;id&gt; &lt;n&gt; [runs] [recursive]   执行第 n 条配方
@@ -37,6 +41,10 @@ public final class StationCommand {
                 page = parseInt(args[2], 1);
             }
             list(p, hub, page);
+            return;
+        }
+        if (args[1].equals("stats")) {
+            stats(p);
             return;
         }
         if (args[1].equals("unlock")) {
@@ -101,6 +109,27 @@ public final class StationCommand {
         runs = Math.max(1L, Math.min(runs, 1000000L));
         Recipe r = rs.get(idx);
         msg(p, recursive ? r.craftRecursive(st, runs) : r.craft(st, runs));
+    }
+
+    /** `station stats`：按配方类型（Recipe.system：工作台/熔炉/酿造台/各 mod 机器…）统计条数，降序。
+     *  只含数据源读得到的物品配方边（铁砧修复/流体气体产物边不枚举，不计入）。 */
+    private static void stats(EntityPlayerMP p) {
+        Map<String, List<Recipe>> m = StationIndex.bySystem();
+        List<Map.Entry<String, List<Recipe>>> es = new ArrayList<Map.Entry<String, List<Recipe>>>(m.entrySet());
+        Collections.sort(es, new Comparator<Map.Entry<String, List<Recipe>>>() {
+            public int compare(Map.Entry<String, List<Recipe>> a, Map.Entry<String, List<Recipe>> b) {
+                return b.getValue().size() - a.getValue().size();
+            }
+        });
+        int total = 0;
+        for (int i = 0; i < es.size(); i++) total += es.get(i).getValue().size();
+        msg(p, "recipe stats: " + es.size() + " type(s), " + total + " recipe(s)");
+        FMLLog.info("[carliber] recipe stats: %d type(s), %d recipe(s)", Integer.valueOf(es.size()), Integer.valueOf(total));
+        for (int i = 0; i < es.size(); i++) {
+            Map.Entry<String, List<Recipe>> e = es.get(i);
+            msg(p, "  " + e.getValue().size() + "  " + e.getKey());
+            FMLLog.info("[carliber] recipe stat: %d  %s", Integer.valueOf(e.getValue().size()), e.getKey());
+        }
     }
 
     private static final int PER_PAGE = 20;

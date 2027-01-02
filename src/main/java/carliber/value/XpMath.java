@@ -35,6 +35,56 @@ public final class XpMath {
         return total;
     }
 
+    /** total xp needed to reach exactly `level` (level 0 = 0) */
+    public static long xpForLevel(int level) {
+        long t = 0;
+        for (int l = 0; l < level; l++) t += barCap(l);
+        return t;
+    }
+
+    /** write level+bar from a total xp amount (inverse of totalXpOf) and sync the MP client */
+    public static void setTotalXp(EntityPlayer p, long total) {
+        if (total < 0) total = 0;
+        int level = 0;
+        long rem = total;
+        while (rem >= barCap(level)) {
+            rem -= barCap(level);
+            level++;
+        }
+        p.experienceLevel = level;
+        int cap = barCap(level);
+        p.experience = cap <= 0 ? 0.0F : (float) ((double) rem / (double) cap);
+        p.experienceTotal = (int) Math.min(Integer.MAX_VALUE, total);
+        if (p instanceof EntityPlayerMP && ((EntityPlayerMP) p).playerNetServerHandler != null) {
+            ((EntityPlayerMP) p).addExperience(0); // vanilla method also sends S1FPacketSetExperience
+        }
+    }
+
+    /**
+     * Lock the player to exactly `level` with an empty bar: excess xp is banked into the
+     * storage "xp" resource, a shortfall is withdrawn from it (best effort: up to what is stored).
+     * Returns signed points moved (+ banked / - withdrawn).
+     */
+    public static long lockToLevel(EntityPlayerMP p, StorageData st, int level) {
+        if (p == null || st == null || level < 0) return 0;
+        long target = xpForLevel(level);
+        long cur = totalXpOf(p);
+        if (cur > target) {
+            long d = cur - target;
+            st.addRes("xp", d);
+            setTotalXp(p, target);
+            return d;
+        }
+        if (cur < target) {
+            long give = Math.min(target - cur, st.countRes("xp"));
+            if (give <= 0) return 0;
+            st.takeRes("xp", give);
+            setTotalXp(p, cur + give);
+            return -give;
+        }
+        return 0;
+    }
+
     /** deposit the whole bar (levels + fraction) into storage; returns points stored */
     public static long depositAll(EntityPlayerMP p, StorageData st) {
         long total = totalXpOf(p);
