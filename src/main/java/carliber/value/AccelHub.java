@@ -40,6 +40,14 @@ import cpw.mods.fml.common.gameevent.TickEvent;
  * Perf: the radius TE scan is heavy at r=16 (33^3 getTileEntity calls), so
  * the covered-TE list is cached and rescanned every SCAN_WINDOW=20t (same
  * window produces the cov telemetry shown on the GUI rows).
+ *
+ * P1-5 (T553): all extra work (box scan / TE extra ticks / random ticks / mob
+ * timers) runs against a per-tick deadline derived from the server average
+ * MSPT (ae2-lunyi time-authority law): full accel.budgetMs (default 8 ms)
+ * below 25 ms, linear shrink to 2 ms at 42 ms, 1 ms floor to 48 ms, 0 above
+ * (nothing runs — marks stay, acceleration pauses). Within the budget every
+ * mark and every cached TE/rand/mob list is visited clockwise from a saved
+ * cursor (fair round-robin), so a heavy mark cannot starve the rest.
  */
 public final class AccelHub extends WorldSavedData {
 
@@ -70,6 +78,8 @@ public final class AccelHub extends WorldSavedData {
         private transient java.util.List<TileEntity> scanTe;
         private transient java.util.List<int[]> scanRand;
         private transient int scanIdx = -1;
+        // P1-5 fair round-robin cursors inside the cached lists (reset on rescan)
+        private transient int teCursor, randCursor, mobCursor;
 
         Mark() {}
 
@@ -172,106 +182,207 @@ public final class AccelHub extends WorldSavedData {
         return null;
     }
 
+    // ---------------- MSPT-driven budget (P1-5 / T553) ----------------
+
+    private static final long MSPT_SOFT_NANOS = 25000000L;
+    private static final long MSPT_HARD_NANOS = 42000000L;
+    private static final long MSPT_CRITICAL_NANOS = 48000000L;
+    private static final long MIN_BACKPRESSURE_NANOS = 2000000L;
+    private static final long FLOOR_BUDGET_NANOS = 1000000L;
+    private static final int DEFAULT_BUDGET_MS = 8;
+    private static long maxBudgetNanos = DEFAULT_BUDGET_MS * 1000000L;
+
+    /** cfg accel.budgetMs: per-tick extra-work deadline at idle load (0..50 ms; 0 = never extra-tick) */
+    public static void setBudgetMs(int ms) {
+        maxBudgetNanos = Math.max(0, Math.min(50, ms)) * 1000000L;
+    }
+
+    public static int getBudgetMs() {
+        return (int) (maxBudgetNanos / 1000000L);
+    }
+
+    /** pure: per-tick budget in nanos for a server average tick time in nanos */
+    static long budgetNanos(long avgTickNanos, long maxNanos) {
+        if (maxNanos <= 0L) return 0L;
+        if (avgTickNanos <= MSPT_SOFT_NANOS) return maxNanos;
+        if (avgTickNanos < MSPT_HARD_NANOS) {
+            long floor = Math.min(MIN_BACKPRESSURE_NANOS, maxNanos);
+            long span = MSPT_HARD_NANOS - MSPT_SOFT_NANOS;
+            return maxNanos - (maxNanos - floor) * (avgTickNanos - MSPT_SOFT_NANOS) / span;
+        }
+        if (avgTickNanos < MSPT_CRITICAL_NANOS) return Math.min(FLOOR_BUDGET_NANOS, maxNanos);
+        return 0L;
+    }
+
+    /** server average tick time in nanos — vanilla 100-sample ring tickTimeArray (nanos, 0 = unset) */
+    static long averageTickNanos(MinecraftServer srv) {
+        long[] arr = srv.tickTimeArray;
+        if (arr == null || arr.length == 0) return 0L;
+        long sum = 0;
+        int n = 0;
+        for (int i = 0; i < arr.length; i++) {
+            if (arr[i] > 0L) { sum += arr[i]; n++; }
+        }
+        return n == 0 ? 0L : sum / n;
+    }
+
     // ---------------- tick engine (server thread) ----------------
 
+    /** fair round-robin start mark (transient, server tick loop state) */
+    private transient int tickCursor;
+    /** telemetry (read by smoke/tests; not persisted) */
+    public transient int lastBudgetNanos;
+    public transient int lastExtraTicks;
+    public transient boolean lastThrottled;
+
     public void tick() {
+        lastExtraTicks = 0;
+        lastThrottled = false;
         if (marks.isEmpty()) return;
         MinecraftServer srv = MinecraftServer.getServer();
         if (srv == null) return;
+        // phase 1 — housekeeping always runs (timers tick down, dead marks removed)
         for (int i = marks.size() - 1; i >= 0; i--) {
             Mark m = marks.get(i);
             if (m.remain != -1L) {
                 m.remain--;
                 if (m.remain <= 0) { marks.remove(i); markDirty(); version++; continue; }
             }
-            if (!on) continue;
-            World w = m.dim == 0 ? srv.worldServers[0] : srv.worldServerForDimension(m.dim);
+            World w = worldFor(srv, m.dim);
             if (w == null) continue; // chunk/dim unloaded: keep the mark, skip
             if (m.isEntity) {
-                tickEntityMark(w, m, i);
-            } else {
-                tickBlockMark(w, m, i);
+                Entity e = w.getEntityByID(m.entityId);
+                if (e == null || e.isDead || !(e instanceof EntityLivingBase)) {
+                    marks.remove(i); markDirty(); version++;
+                }
+            } else if (w.getBlock(m.x, m.y, m.z).isAir(w, m.x, m.y, m.z)) {
+                marks.remove(i); markDirty(); version++;
             }
         }
+        if (marks.isEmpty() || !on) return;
+        // phase 2 — extra work against the MSPT-derived deadline, clockwise from the cursor
+        long budget = budgetNanos(averageTickNanos(srv), maxBudgetNanos);
+        lastBudgetNanos = (int) (budget / 1000000L);
+        if (budget <= 0L) { lastThrottled = true; return; } // overloaded: pause all extra ticks
+        long deadline = System.nanoTime() + budget;
+        int n = marks.size();
+        int start = ((tickCursor % n) + n) % n;
+        tickCursor = 0;
+        for (int step = 0; step < n; step++) {
+            int i = (start + step) % n;
+            Mark m = marks.get(i);
+            World w = worldFor(srv, m.dim);
+            if (w == null) continue;
+            if (System.nanoTime() >= deadline) { lastThrottled = true; tickCursor = i; break; }
+            boolean done;
+            if (m.isEntity) {
+                Entity e = w.getEntityByID(m.entityId);
+                if (e == null || e.isDead || !(e instanceof EntityLivingBase)) continue;
+                entityTimers((EntityLivingBase) e, m.rate - 1);
+                lastExtraTicks += m.rate - 1;
+                done = true;
+            } else {
+                done = tickBlockMark(w, m, deadline);
+            }
+            if (!done) { lastThrottled = true; tickCursor = i; break; }
+        }
     }
 
-    private void tickEntityMark(World w, Mark m, int idx) {
-        Entity e = w.getEntityByID(m.entityId);
-        if (e == null || e.isDead || !(e instanceof EntityLivingBase)) {
-            marks.remove(idx); markDirty(); version++;
-            return;
-        }
-        entityTimers((EntityLivingBase) e, m.rate - 1);
+    private static World worldFor(MinecraftServer srv, int dim) {
+        return dim == 0 ? srv.worldServers[0] : srv.worldServerForDimension(dim);
     }
 
-    private void tickBlockMark(World w, Mark m, int idx) {
-        if (w.getBlock(m.x, m.y, m.z).isAir(w, m.x, m.y, m.z)) {
-            marks.remove(idx); markDirty(); version++;
-            return;
-        }
+    /** @return true when this mark's work for this tick finished; false when the deadline cut it (cursors saved) */
+    private boolean tickBlockMark(World w, Mark m, long deadline) {
         // P1-2: the covered-box scan is sliced across ticks (SCAN_BUDGET block visits
         // per tick) so one big radius can never spike a single tick; the previous
-        // cache keeps serving until the new one completes.
+        // cache keeps serving until the new one completes. P1-5: also deadline-bound.
         if (m.scanIdx >= 0) {
-            advanceScan(w, m);
+            if (!advanceScan(w, m, deadline)) return false;
         } else if (m.teCache == null || --m.rescanIn <= 0) {
             m.scanTe = new ArrayList<TileEntity>();
             m.scanRand = new ArrayList<int[]>();
             m.scanIdx = 0;
-            advanceScan(w, m);
+            if (!advanceScan(w, m, deadline)) return false;
         }
         int extra = m.rate - 1;
-        // P1-3: cached live TE refs — no per-tick getTileEntity loop
-        if (m.teCache != null) {
-            for (int j = m.teCache.size() - 1; j >= 0; j--) {
+        // P1-3: cached live TE refs — no per-tick getTileEntity loop; P1-5: ring from teCursor
+        if (m.teCache != null && !m.teCache.isEmpty()) {
+            int st = ((m.teCursor % m.teCache.size()) + m.teCache.size()) % m.teCache.size();
+            int c = 0;
+            while (true) {
+                int sz = m.teCache.size();
+                if (c >= sz) break;
+                if (System.nanoTime() >= deadline) { m.teCursor = (st + c) % sz; return false; }
+                int j = (st + c) % sz;
                 TileEntity te = m.teCache.get(j);
-                if (te == null || te.isInvalid()) continue;
+                if (te == null || te.isInvalid()) { c++; continue; }
                 try {
-                    for (int k = 0; k < extra; k++) te.updateEntity();
+                    for (int k = 0; k < extra; k++) {
+                        if ((k & 7) == 7 && System.nanoTime() >= deadline) { m.teCursor = j; return false; }
+                        te.updateEntity();
+                        lastExtraTicks++;
+                    }
                 } catch (Throwable t) {
                     // one broken machine must not kill the tick loop — drop the TE
-                    m.teCache.remove(j);
+                    m.teCache.remove(te);
                     cpw.mods.fml.common.FMLLog.warning("[carliber] accel: TE threw, skipped: %s",
                             new Object[]{String.valueOf(t)});
+                    continue;
                 }
+                c++;
             }
+            m.teCursor = 0;
         }
         // random-tick blocks (crops/reeds/saplings): the same extra share at
         // the vanilla 3/4096 per-tick odds — expected ticks stay proportional
-        if (m.randCache != null) {
-            for (int j = 0; j < m.randCache.size(); j++) {
-                int[] p = m.randCache.get(j);
+        if (m.randCache != null && !m.randCache.isEmpty()) {
+            int sz = m.randCache.size();
+            int st = ((m.randCursor % sz) + sz) % sz;
+            for (int c = 0; c < sz; c++) {
+                if ((c & 15) == 0 && System.nanoTime() >= deadline) { m.randCursor = (st + c) % sz; return false; }
+                int[] p = m.randCache.get((st + c) % sz);
                 for (int k = 0; k < extra; k++) {
                     if (w.rand.nextInt(RT_SPAN) < RT_TICKS) {
                         Block b = w.getBlock(p[0], p[1], p[2]);
                         if (b != null && b.getTickRandomly()) {
                             b.updateTick(w, p[0], p[1], p[2], w.rand);
+                            lastExtraTicks++;
                         }
                     }
                 }
             }
+            m.randCursor = 0;
         }
         // P1-4: animals inside the box come from the same 20t rescan (UselessMod law:
         // timers only — a newborn inside the box starts accelerated at most 1s late)
-        if (m.mobCache != null) {
-            for (int j = m.mobCache.size() - 1; j >= 0; j--) {
-                EntityAgeable a = m.mobCache.get(j);
-                if (a == null || a.isDead || a.dimension != m.dim) { m.mobCache.remove(j); continue; }
+        if (m.mobCache != null && !m.mobCache.isEmpty()) {
+            int sz = m.mobCache.size();
+            int st = ((m.mobCursor % sz) + sz) % sz;
+            for (int c = 0; c < sz; c++) {
+                if ((c & 7) == 0 && System.nanoTime() >= deadline) { m.mobCursor = (st + c) % sz; return false; }
+                EntityAgeable a = m.mobCache.get((st + c) % sz);
+                if (a == null || a.isDead || a.dimension != m.dim) continue; // stale; next rescan rebuilds
                 entityTimers(a, extra);
             }
+            m.mobCursor = 0;
         }
+        return true;
     }
 
     /** block visits per tick for a sliced rescan (r=16 is 35937 blocks -> 18 ticks) */
     private static final int SCAN_BUDGET = 2048;
 
-    /** advance the in-progress covered-box scan by at most SCAN_BUDGET block visits */
-    private static void advanceScan(World w, Mark m) {
+    /** advance the in-progress covered-box scan by at most SCAN_BUDGET block visits,
+     *  stopping early when the tick deadline hits; @return false = deadline cut (scanIdx saved) */
+    private static boolean advanceScan(World w, Mark m, long deadline) {
         int r = m.radius, W = 2 * r + 1, perLayer = W * W;
         int yLo = Math.max(0, m.y - r), yHi = Math.min(255, m.y + r);
         int total = (yHi - yLo + 1) * perLayer;
         int end = Math.min(m.scanIdx + SCAN_BUDGET, total);
-        for (int i = m.scanIdx; i < end; i++) {
+        int i = m.scanIdx;
+        while (i < end) {
+            if ((i & 127) == 0 && System.nanoTime() >= deadline) { m.scanIdx = i; return false; }
             int y = yLo + i / perLayer;
             int rem = i % perLayer;
             int x = m.x - r + rem / W;
@@ -283,12 +394,14 @@ public final class AccelHub extends WorldSavedData {
                 Block b = w.getBlock(x, y, z);
                 if (b != null && b.getTickRandomly() && !isDenied(b)) m.scanRand.add(new int[]{x, y, z});
             }
+            i++;
         }
-        m.scanIdx = end;
-        if (end >= total) { // done: swap in, resample telemetry, queue the next window
+        m.scanIdx = i;
+        if (i >= total) { // done: swap in, resample telemetry, queue the next window
             m.teCache = m.scanTe;
             m.randCache = m.scanRand;
             m.mobCache = mobsIn(w, m);
+            m.teCursor = 0; m.randCursor = 0; m.mobCursor = 0;
             m.scanTe = null; m.scanRand = null;
             m.scanIdx = -1;
             m.rescanIn = SCAN_WINDOW;
@@ -296,6 +409,7 @@ public final class AccelHub extends WorldSavedData {
             m.covSum += m.teCache.size();
             m.covTicks++;
         }
+        return true;
     }
 
     /** the animals inside the Chebyshev box (refreshed once per rescan, P1-4) */

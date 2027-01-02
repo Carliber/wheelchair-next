@@ -53,6 +53,7 @@ public class CommandCarliber extends CommandBase {
         if (sub.equals("craft")) { craft(p, args); return; }
         if (sub.equals("take")) { take(p, args); return; }
         if (sub.equals("schematic")) { schematic(p, args); return; }
+        if (sub.equals("cheat")) { cheat(p, args); return; }
         if (sub.equals("shop")) { shop(p, args); return; }
         if (sub.equals("station")) { carliber.station.StationCommand.run(p, args); return; }
         if (sub.equals("list")) { list(p); return; }
@@ -62,6 +63,9 @@ public class CommandCarliber extends CommandBase {
         if (sub.equals("decontest")) { decontest(p); return; }
         if (sub.equals("mark")) { mark(p, args); return; }
         if (sub.equals("energy")) { energy(p, args); return; }
+        if (sub.equals("time")) { worldTime(p, args); return; }
+        if (sub.equals("weather")) { worldWeather(p, args); return; }
+        if (sub.equals("undo")) { undo(p, args); return; }
         if (sub.equals("wcst")) { // dev aid: cycle the staff top mode (same write the Shift+right-click does)
             carliber.value.StaffProfile prof = carliber.value.StaffProfile.get(p.worldObj);
             prof.topMode = (prof.topMode + 1) % 5;
@@ -502,6 +506,100 @@ public class CommandCarliber extends CommandBase {
         for (String line : out.toString().split("\n")) p.addChatMessage(new ChatComponentText(line));
     }
 
+    /** /carliber cheat structure list | <type> [x z] | mod <index|name> [x z] — 作弊：现场召唤原版/模组遗迹；cfg [cheat] structure 默认关 */
+    private void cheat(EntityPlayerMP p, String[] args) {
+        String usage = "usage: cheat structure list | <"
+                + java.util.Arrays.toString(carliber.cheat.StructureSummon.TYPES) + "> [x z] | mod <index|name> [x z]";
+        if (args.length < 3 || !args[1].equals("structure")) {
+            p.addChatMessage(new ChatComponentText(usage));
+            return;
+        }
+        if (args[2].equals("list")) {
+            if (!carliber.CarliberMod.cheatStructure) {
+                p.addChatMessage(new ChatComponentText("disabled: set [cheat] structure=true in carliber.cfg"));
+                return;
+            }
+            p.addChatMessage(new ChatComponentText("vanilla: "
+                    + java.util.Arrays.toString(carliber.cheat.StructureSummon.TYPES)));
+            java.util.List<String> lines = carliber.cheat.StructureSummon.listMods();
+            for (int i = 0; i < lines.size(); i++) p.addChatMessage(new ChatComponentText(lines.get(i)));
+            return;
+        }
+        if (args[2].equals("rec")) {
+            if (!carliber.CarliberMod.cheatStructure) {
+                p.addChatMessage(new ChatComponentText("disabled: set [cheat] structure=true in carliber.cfg"));
+                return;
+            }
+            if (args.length < 4) {
+                p.addChatMessage(new ChatComponentText("usage: cheat structure rec list | <name|random> [x z]"));
+                return;
+            }
+            if (args[3].equals("list")) {
+                java.util.List<String> rc = carliber.cheat.StructureSummon.recNames();
+                if (rc == null) { p.addChatMessage(new ChatComponentText("RecurrentComplex not installed")); return; }
+                p.addChatMessage(new ChatComponentText("RC structures(" + rc.size() + "):"));
+                StringBuilder line = new StringBuilder();
+                for (int i = 0; i < rc.size(); i++) {
+                    if (line.length() > 0) line.append(", ");
+                    line.append(rc.get(i));
+                    if (i % 6 == 5 || i == rc.size() - 1) {
+                        p.addChatMessage(new ChatComponentText("  " + line));
+                        line.setLength(0);
+                    }
+                }
+                return;
+            }
+            int rx = (int) Math.floor(p.posX);
+            int rz = (int) Math.floor(p.posZ);
+            if (args.length > 5) {
+                try {
+                    rx = Integer.parseInt(args[4]);
+                    rz = Integer.parseInt(args[5]);
+                } catch (NumberFormatException e) {
+                    p.addChatMessage(new ChatComponentText("bad coords: " + args[4] + " " + args[5]));
+                    return;
+                }
+                if (rx > 30000000) rx = 30000000;
+                if (rx < -30000000) rx = -30000000;
+                if (rz > 30000000) rz = 30000000;
+                if (rz < -30000000) rz = -30000000;
+            }
+            String rr = carliber.cheat.StructureSummon.summonRec(p.worldObj, p, args[3], rx, rz);
+            cpw.mods.fml.common.FMLLog.info("[carliber] cheat structure rec %s by %s: %s",
+                    new Object[]{args[3], p.getCommandSenderName(), rr});
+            p.addChatMessage(new ChatComponentText(rr));
+            return;
+        }
+        boolean isMod = args[2].equals("mod");
+        if (isMod && args.length < 4) {
+            p.addChatMessage(new ChatComponentText(usage));
+            return;
+        }
+        String sel = isMod ? args[3] : args[2];
+        int xi = isMod ? 4 : 3;
+        int x = (int) Math.floor(p.posX);
+        int z = (int) Math.floor(p.posZ);
+        if (args.length > xi + 1) {
+            try {
+                x = Integer.parseInt(args[xi]);
+                z = Integer.parseInt(args[xi + 1]);
+            } catch (NumberFormatException e) {
+                p.addChatMessage(new ChatComponentText("bad coords: " + args[xi] + " " + args[xi + 1]));
+                return;
+            }
+            if (x > 30000000) x = 30000000;
+            if (x < -30000000) x = -30000000;
+            if (z > 30000000) z = 30000000;
+            if (z < -30000000) z = -30000000;
+        }
+        String r = isMod
+                ? carliber.cheat.StructureSummon.summonMod(p.worldObj, sel, x, z)
+                : carliber.cheat.StructureSummon.summon(p.worldObj, sel, x, z);
+        cpw.mods.fml.common.FMLLog.info("[carliber] cheat structure %s%s by %s: %s",
+                new Object[]{(isMod ? "mod " : ""), sel, p.getCommandSenderName(), r});
+        p.addChatMessage(new ChatComponentText(r));
+    }
+
     /** /carliber list [page] — stored item uids + counts (page = 8 lines) */
     private void list(EntityPlayer p) {
         StorageData st = StorageData.get(p.worldObj);
@@ -859,6 +957,53 @@ public class CommandCarliber extends CommandBase {
             return;
         }
         say(p, "usage: facility <list|probe|add|remove|toggle|reseed|harvest> ... (add mob <EntityList名>，如 cow/Zombie)");
+    }
+
+    /** /carliber time [day|night|off] — 永昼/永夜锁定（无参查看当前状态） */
+    private void worldTime(EntityPlayerMP p, String[] args) {
+        carliber.value.WorldControl h = carliber.value.WorldControl.get();
+        if (h == null) { p.addChatMessage(new ChatComponentText("world control not available (no overworld)")); return; }
+        net.minecraft.world.World w0 = net.minecraftforge.common.DimensionManager.getWorld(0);
+        if (args.length < 2) {
+            p.addChatMessage(new ChatComponentText("time: lock=" + carliber.value.WorldControl.TIME_NAMES[h.dayLock]
+                    + " worldTime=" + (w0 == null ? p.worldObj.getWorldTime() : w0.getWorldTime())
+                    + " | usage: /carliber time [day|night|off]"));
+            return;
+        }
+        int mode = carliber.value.WorldControl.parseTimeLock(args[1]);
+        if (mode < 0) { p.addChatMessage(new ChatComponentText("usage: /carliber time [day|night|off]")); return; }
+        p.addChatMessage(new ChatComponentText(h.setTimeLock(mode, w0)));
+    }
+
+    /** /carliber weather [clear|rain|thunder|auto] — 天气锁定（无参查看当前状态） */
+    private void worldWeather(EntityPlayerMP p, String[] args) {
+        carliber.value.WorldControl h = carliber.value.WorldControl.get();
+        if (h == null) { p.addChatMessage(new ChatComponentText("world control not available (no overworld)")); return; }
+        net.minecraft.world.World w0 = net.minecraftforge.common.DimensionManager.getWorld(0);
+        if (args.length < 2) {
+            net.minecraft.world.storage.WorldInfo wi = (w0 == null ? p.worldObj : w0).getWorldInfo();
+            p.addChatMessage(new ChatComponentText("weather: lock=" + carliber.value.WorldControl.WEATHER_NAMES[h.weatherLock]
+                    + " raining=" + wi.isRaining() + " thundering=" + wi.isThundering()
+                    + " | usage: /carliber weather [clear|rain|thunder|auto]"));
+            return;
+        }
+        int mode = carliber.value.WorldControl.parseWeatherLock(args[1]);
+        if (mode < 0) { p.addChatMessage(new ChatComponentText("usage: /carliber weather [clear|rain|thunder|auto]")); return; }
+        p.addChatMessage(new ChatComponentText(h.setWeatherLock(mode, w0)));
+    }
+
+    /** /carliber undo [info] — 撤销最近一次手杖挖空/整地：先扣回已入存储的产物再还原方块 */
+    private void undo(EntityPlayerMP p, String[] args) {
+        carliber.value.UndoHub hub = carliber.value.UndoHub.get();
+        if (hub == null) { p.addChatMessage(new ChatComponentText("undo not available (no overworld)")); return; }
+        if (args.length >= 2 && args[1].equalsIgnoreCase("info")) {
+            p.addChatMessage(new ChatComponentText(hub.infoText()));
+            return;
+        }
+        String msg = hub.undo(StorageData.get(p.worldObj), net.minecraft.server.MinecraftServer.getServer());
+        p.addChatMessage(new ChatComponentText(msg));
+        cpw.mods.fml.common.FMLLog.info("[carliber] undo by %s: %s", p.getCommandSenderName(), msg);
+        carliber.network.StorageNet.broadcastFull(p, StorageData.get(p.worldObj));
     }
 
     /** 聊天 + 日志双写：dev 实测靠服务端日志读回结果 */

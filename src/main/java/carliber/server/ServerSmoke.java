@@ -17,6 +17,7 @@ import carliber.value.StorageData;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.nio.charset.Charset;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -377,6 +378,20 @@ public final class ServerSmoke {
             cpw.mods.fml.common.FMLLog.info("[carliber-smoke] perf: accel sliced rescan avg %.1f us/tick over 40 (worst %.1f), first scan done in %d ticks (2048 blocks/tick over 35937 = 18t)",
                     new Object[]{Double.valueOf(totalNs / 1000.0 / 40), Double.valueOf(worst),
                             Integer.valueOf(doneAt)});
+
+            // [15b] T553 MSPT budget (real tick() path): budgetMs=0 → no extra work (scan does
+            //       not advance, lastThrottled set); restored → the scan completes again.
+            carliber.value.AccelHub.Mark am2 = new carliber.value.AccelHub.Mark(0, ax, cy, az, 4, 4, -1L);
+            ah.marks.add(am2);
+            carliber.value.AccelHub.setBudgetMs(0);
+            ah.tick();
+            boolean paused = am2.teCache == null && ah.lastExtraTicks == 0 && ah.lastThrottled;
+            carliber.value.AccelHub.setBudgetMs(8);
+            for (int i = 0; i < 20; i++) ah.tick();
+            boolean resumed = am2.teCache != null;
+            ah.marks.remove(am2);
+            check("accel budget: budgetMs=0 pauses extra work (paused=" + paused
+                    + "), restored resumes the scan (resumed=" + resumed + ")", paused && resumed);
         }
         if (placed2) w.setBlockToAir(ax, cy, az);
 
@@ -583,6 +598,188 @@ public final class ServerSmoke {
                     && probeConsistent("project.studio.manametalmod.dark_magic.IDarkEnergyMaker", carliber.value.Energy.DARK)
                     && probeConsistent("project.studio.manametalmod.Lapuda.IAetherEnergyMaker", carliber.value.Energy.AETHER);
             check("energy(转) P2: 预算 floor + 反射在场探测与 mod 存在性一致", okFloor22 && okProbe22);
+        }
+
+        // [23] cheat structure: cfg 门控(默认关) + 打开后现场生成 mineshaft
+        {
+            boolean was23 = carliber.CarliberMod.cheatStructure;
+            carliber.CarliberMod.cheatStructure = false;
+            String off23 = carliber.cheat.StructureSummon.summon(w, "mineshaft", 16, 16);
+            carliber.CarliberMod.cheatStructure = true;
+            String on23 = "";
+            try {
+                on23 = carliber.cheat.StructureSummon.summon(w, "mineshaft", 16, 16);
+                cpw.mods.fml.common.FMLLog.info("[carliber-smoke] structure summon: %s", new Object[]{on23});
+            } finally {
+                carliber.CarliberMod.cheatStructure = was23;
+            }
+            check("cheat structure: 配置关拒绝 + 开时 mineshaft 生成 (" + on23 + ")",
+                    off23.startsWith("disabled") && on23.startsWith("structure mineshaft")
+                            && on23.indexOf("components=") >= 0 && on23.indexOf("components=0") < 0);
+        }
+
+        // [24] cheat structure mod: 已注册 IWorldGenerator 列举 + 按选择器调一个（dev 无 mod → 空列表降级）
+        {
+            boolean was24 = carliber.CarliberMod.cheatStructure;
+            carliber.CarliberMod.cheatStructure = false;
+            String off24 = carliber.cheat.StructureSummon.summonMod(w, "0", 16, 16);
+            carliber.CarliberMod.cheatStructure = true;
+            try {
+                List<String> lines24 = carliber.cheat.StructureSummon.listMods();
+                int count24 = lines24.size() - 1;
+                String pick24 = null;
+                for (int i = 0; i < lines24.size(); i++) {
+                    if (lines24.get(i).indexOf("MeteoriteWorldGen") >= 0) { pick24 = "appeng.worldgen.MeteoriteWorldGen"; break; }
+                }
+                String on24;
+                if (count24 <= 0) {
+                    on24 = carliber.cheat.StructureSummon.summonMod(w, "0", 16, 16);
+                    check("cheat structure mod: 无注册生成器降级 (" + on24 + ")",
+                            off24.startsWith("disabled") && on24.startsWith("no mod generators"));
+                } else {
+                    boolean hasTc24 = false;
+                    for (int i = 0; i < lines24.size(); i++)
+                        if (lines24.get(i).indexOf("ThaumcraftWorldGenerator") >= 0) hasTc24 = true;
+                    if (hasTc24) {
+                        on24 = carliber.cheat.StructureSummon.summonMod(w,
+                                "thaumcraft.common.lib.world.ThaumcraftWorldGenerator", 16000, 16000);
+                        cpw.mods.fml.common.FMLLog.info("[carliber-smoke] mod structure: %s", new Object[]{on24});
+                        check("cheat structure mod: listMods(" + count24 + ") + TC 世界生成 (" + on24 + ")",
+                                off24.startsWith("disabled")
+                                        && (on24.startsWith("mod structure") || on24.startsWith("no change from")));
+                    } else {
+                        on24 = carliber.cheat.StructureSummon.summonMod(w, "0", 16, 16);
+                        cpw.mods.fml.common.FMLLog.info("[carliber-smoke] mod structure: %s", new Object[]{on24});
+                        check("cheat structure mod: listMods(" + count24 + ") + #0 调用 (" + on24 + ")",
+                                off24.startsWith("disabled")
+                                        && (on24.startsWith("mod structure") || on24.startsWith("no change from")));
+                    }
+                }
+            } finally {
+                carliber.CarliberMod.cheatStructure = was24;
+            }
+        }
+
+        // [25] cheat structure rec: RecurrentComplex 结构列举 + 生成
+        {
+            boolean was25 = carliber.CarliberMod.cheatStructure;
+            carliber.CarliberMod.cheatStructure = false;
+            String off25 = carliber.cheat.StructureSummon.summonRec(w, p, "x", 16, 16);
+            carliber.CarliberMod.cheatStructure = true;
+            try {
+                List<String> rc25 = carliber.cheat.StructureSummon.recNames();
+                if (rc25 == null) {
+                    String r25 = carliber.cheat.StructureSummon.summonRec(w, p, "x", 16, 16);
+                    check("cheat structure rec: 无 RC 降级 (" + r25 + ")",
+                            off25.startsWith("disabled") && r25.startsWith("RecurrentComplex not installed"));
+                } else {
+                    String name25 = rc25.contains("AncientChurch") ? "AncientChurch" : rc25.get(0);
+                    String r25 = carliber.cheat.StructureSummon.summonRec(w, p, name25, 17000, 17000);
+                    cpw.mods.fml.common.FMLLog.info("[carliber-smoke] RC structure: %s (names=%d)",
+                            new Object[]{r25, Integer.valueOf(rc25.size())});
+                    check("cheat structure rec: list(" + rc25.size() + ") + 生成 " + name25 + " (" + r25 + ")",
+                            off25.startsWith("disabled") && r25.indexOf(": changed") >= 0);
+                }
+            } finally {
+                carliber.CarliberMod.cheatStructure = was25;
+            }
+        }
+
+        // [26] world time/weather lock (T559): /carliber 子命令 + tick 强制 + 真实 WorldInfo 状态
+        {
+            carliber.value.WorldControl wc26 = carliber.value.WorldControl.get();
+            if (wc26 == null) {
+                check("world time/weather lock: no overworld hub", false);
+            } else {
+                cmd.processCommand(p, new String[]{"time", "day"});
+                wc26.tick();
+                boolean day26 = wc26.dayLock == carliber.value.WorldControl.TIME_DAY
+                        && w.getWorldTime() == carliber.value.WorldControl.DAY_TIME;
+                cmd.processCommand(p, new String[]{"time", "night"});
+                wc26.tick();
+                boolean night26 = wc26.dayLock == carliber.value.WorldControl.TIME_NIGHT
+                        && w.getWorldTime() == carliber.value.WorldControl.NIGHT_TIME;
+                cmd.processCommand(p, new String[]{"weather", "rain"});
+                wc26.tick();
+                net.minecraft.world.storage.WorldInfo wi26 = w.getWorldInfo();
+                boolean rain26 = wc26.weatherLock == carliber.value.WorldControl.WEATHER_RAIN
+                        && wi26.isRaining() && !wi26.isThundering() && wi26.getRainTime() > 999000;
+                cmd.processCommand(p, new String[]{"weather", "thunder"});
+                wc26.tick();
+                boolean th26 = wi26.isRaining() && wi26.isThundering();
+                cmd.processCommand(p, new String[]{"weather", "clear"});
+                wc26.tick();
+                boolean clear26 = !wi26.isRaining() && !wi26.isThundering();
+                cmd.processCommand(p, new String[]{"weather", "auto"});
+                boolean auto26 = wc26.weatherLock == carliber.value.WorldControl.WEATHER_AUTO
+                        && wi26.getRainTime() <= 12000;
+                cmd.processCommand(p, new String[]{"time", "off"});
+                boolean off26 = wc26.dayLock == carliber.value.WorldControl.TIME_OFF;
+                check("world time/weather lock: day/night=" + day26 + "/" + night26
+                        + " rain/thunder/clear=" + rain26 + "/" + th26 + "/" + clear26
+                        + " auto/off=" + auto26 + "/" + off26,
+                        day26 && night26 && rain26 && th26 && clear26 && auto26 && off26);
+            }
+        }
+
+        // [27] T555 undo snapshot: 挖空记录 → /carliber undo 扣回产物并还原方块；整地填土还原；存储不足拒撤
+        {
+            carliber.value.UndoHub uh27 = carliber.value.UndoHub.get();
+            if (uh27 == null) {
+                check("undo snapshot: no overworld hub", false);
+            } else {
+                int bx27 = (int) Math.floor(p.posX) + 60;
+                int bz27 = (int) Math.floor(p.posZ) + 60;
+                int by27 = (int) Math.floor(p.posY);
+                w.setBlockToAir(bx27, by27, bz27);
+                w.setBlockToAir(bx27 + 1, by27, bz27);
+                w.setBlockToAir(bx27 + 2, by27, bz27);
+                w.setBlock(bx27, by27, bz27, Blocks.stone);
+                w.setBlock(bx27 + 1, by27, bz27, Blocks.stone);
+                w.setBlock(bx27 + 2, by27, bz27, Blocks.stone);
+                String cobUid27 = StorageData.uidOf(new ItemStack(Blocks.cobblestone));
+                long cobBefore27 = st.count(cobUid27);
+                uh27.begin("挖空", p.getCommandSenderName());
+                carliber.value.StaffProfile snap27 = new carliber.value.StaffProfile("t27");
+                snap27.silk = false; snap27.fortune = 0; snap27.mode = 2;
+                List<int[]> cells27 = new ArrayList<int[]>();
+                cells27.add(new int[]{bx27, by27, bz27});
+                cells27.add(new int[]{bx27 + 1, by27, bz27});
+                cells27.add(new int[]{bx27 + 2, by27, bz27});
+                carliber.value.StaffDigTask.start(p,
+                        new carliber.value.StaffDigTask.ListCells(w, cells27, bx27, by27, bz27, false),
+                        snap27, true, true);
+                carliber.value.StaffDigTask.tickAll();
+                boolean mined27 = w.getBlock(bx27, by27, bz27) instanceof net.minecraft.block.BlockAir
+                        && w.getBlock(bx27 + 2, by27, bz27) instanceof net.minecraft.block.BlockAir
+                        && uh27.clearCount() == 3 && st.count(cobUid27) == cobBefore27 + 3;
+                cmd.processCommand(p, new String[]{"undo"});
+                boolean undone27 = w.getBlock(bx27, by27, bz27) == Blocks.stone
+                        && w.getBlock(bx27 + 1, by27, bz27) == Blocks.stone
+                        && w.getBlock(bx27 + 2, by27, bz27) == Blocks.stone
+                        && st.count(cobUid27) == cobBefore27 && uh27.recs.isEmpty();
+                // fill revert: water → dirt, undo restores water
+                w.setBlock(bx27, by27 - 1, bz27, Blocks.water);
+                uh27.begin("整地", p.getCommandSenderName());
+                uh27.addFill(0, bx27, by27 - 1, bz27, Blocks.water, 0);
+                w.setBlock(bx27, by27 - 1, bz27, Blocks.dirt);
+                cmd.processCommand(p, new String[]{"undo"});
+                boolean fill27 = w.getBlock(bx27, by27 - 1, bz27) == Blocks.water && uh27.recs.isEmpty();
+                // storage short → refused, block untouched, snapshot kept
+                uh27.begin("挖空", p.getCommandSenderName());
+                carliber.value.UndoHub.Rec r27 = uh27.addClear(0, bx27, by27, bz27, Blocks.stone, 0);
+                uh27.recordDrop(r27, "minecraft:diamond@0", 3);
+                cmd.processCommand(p, new String[]{"undo"});
+                boolean refuse27 = w.getBlock(bx27, by27, bz27) == Blocks.stone && !uh27.recs.isEmpty();
+                check("undo snapshot: mined/undone/fill/revert/refuse-short = " + mined27 + "/" + undone27
+                        + "/" + fill27 + "/" + refuse27,
+                        mined27 && undone27 && fill27 && refuse27);
+                uh27.begin("清理", p.getCommandSenderName());
+                w.setBlockToAir(bx27, by27, bz27);
+                w.setBlockToAir(bx27 + 1, by27, bz27);
+                w.setBlockToAir(bx27 + 2, by27, bz27);
+                w.setBlockToAir(bx27, by27 - 1, bz27);
+            }
         }
 
         adapterChecks();

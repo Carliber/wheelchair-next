@@ -46,6 +46,8 @@ public class StaffDigTask {
     /** true = drops into storage (chain mode); false = into the player's
      *  inventory, spilling on the ground when full (single-block mode) */
     private final boolean toStorage;
+    /** T555: record every cleared block + its stored drops into UndoHub (挖空 / 整地 clear) */
+    private final boolean undoRecord;
     /** uids touched this tick, broadcast to GUI mirrors so counts stay fresh */
     private final java.util.LinkedHashSet<String> dirtyUids = new java.util.LinkedHashSet<String>();
 
@@ -62,9 +64,10 @@ public class StaffDigTask {
         this.st = null;
         this.world = null;
         this.toStorage = true;
+        this.undoRecord = false;
     }
 
-    private StaffDigTask(EntityPlayerMP p, Cells cells, StaffProfile snap, boolean toStorage) {
+    private StaffDigTask(EntityPlayerMP p, Cells cells, StaffProfile snap, boolean toStorage, boolean undoRecord) {
         this.player = p;
         this.startX = p.posX;
         this.startY = p.posY;
@@ -74,12 +77,18 @@ public class StaffDigTask {
         this.st = StorageData.get(p.worldObj);
         this.world = p.worldObj;
         this.toStorage = toStorage;
+        this.undoRecord = undoRecord;
     }
 
     /** start (or replace) this player's dig task */
     public static void start(EntityPlayerMP p, Cells cells, StaffProfile snap, boolean toStorage) {
+        start(p, cells, snap, toStorage, false);
+    }
+
+    /** @param undoRecord T555: log cleared blocks + stored drops to UndoHub (caller begins the snapshot) */
+    public static void start(EntityPlayerMP p, Cells cells, StaffProfile snap, boolean toStorage, boolean undoRecord) {
         synchronized (ACTIVE) {
-            ACTIVE.put(p.getUniqueID(), new StaffDigTask(p, cells, snap, toStorage));
+            ACTIVE.put(p.getUniqueID(), new StaffDigTask(p, cells, snap, toStorage, undoRecord));
         }
     }
 
@@ -92,7 +101,11 @@ public class StaffDigTask {
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
-        List<UUID> done = new ArrayList<UUID>();
+        tickAll();
+    }
+
+    /** drive every active dig task and 整地 job one tick (also called directly by the smoke test) */
+    public static void tickAll() {
         synchronized (ACTIVE) {
             Iterator<Map.Entry<UUID, StaffDigTask>> it = ACTIVE.entrySet().iterator();
             while (it.hasNext()) {
@@ -123,6 +136,9 @@ public class StaffDigTask {
         int cx = ((int) Math.floor(p.posX)) >> 4;
         int cz = ((int) Math.floor(p.posZ)) >> 4;
         int baseY = (int) Math.floor(p.posY);
+        // T555: one fresh undo snapshot for this 整地 (fills recorded per slice, clear blocks appended by the dig task)
+        UndoHub uh = UndoHub.get();
+        if (uh != null) uh.begin("整地", p.getCommandSenderName());
         synchronized (LANDS) {
             LANDS.add(new LandJob(p, world, cx * 16, cz * 16, baseY, snap));
         }
@@ -162,6 +178,12 @@ public class StaffDigTask {
                     Block b = world.getBlock(xx, y, zz);
                     if (b.isAir(world, xx, y, zz)
                             || b == Blocks.water || b == Blocks.flowing_water) {
+                        // T555: snapshot the pre-fill block (air/water) before the dirt write
+                        UndoHub uh = UndoHub.get();
+                        if (uh != null) {
+                            uh.addFill(world.provider.dimensionId, xx, y, zz, b,
+                                    world.getBlockMetadata(xx, y, zz));
+                        }
                         world.setBlock(xx, y, zz, Blocks.dirt);
                         filled++;
                     }
@@ -173,7 +195,7 @@ public class StaffDigTask {
                 StaffDigTask.start(player,
                         new ListCells(world, clear, (int) Math.floor(player.posX), baseY,
                                 (int) Math.floor(player.posZ), false),
-                        snap, true);
+                        snap, true, true); // T555: clear blocks append to the same undo snapshot
             }
             player.addChatMessage(new net.minecraft.util.ChatComponentText(
                     "\u00a7a整地: 填充 " + filled + " 格 · 清理 " + clear.size() + " 块(掉落入存储)"));
@@ -213,12 +235,19 @@ public class StaffDigTask {
         Block b = world.getBlock(x, y, z);
         if (b == null || b.isAir(world, x, y, z)) return;
         if (world.getTileEntity(x, y, z) != null) return; // 保容器/机器: 挖方块会连箱内物品一起销毁
+        int meta = world.getBlockMetadata(x, y, z);
+        // T555: snapshot the cleared block before the world write (挖空 / 整地 clear)
+        UndoHub.Rec urec = null;
+        if (undoRecord) {
+            UndoHub uh = UndoHub.get();
+            if (uh != null) urec = uh.addClear(world.provider.dimensionId, x, y, z, b, meta);
+        }
         List<ItemStack> drops = new ArrayList<ItemStack>();
         if (snap.silk) {
-            ItemStack s = silkDrop(b, world.getBlockMetadata(x, y, z));
+            ItemStack s = silkDrop(b, meta);
             if (s != null) drops.add(s);
         } else {
-            List<ItemStack> d = b.getDrops(world, x, y, z, world.getBlockMetadata(x, y, z), snap.fortune);
+            List<ItemStack> d = b.getDrops(world, x, y, z, meta, snap.fortune);
             if (d != null) drops.addAll(d);
         }
         for (ItemStack d : drops) {
@@ -226,7 +255,12 @@ public class StaffDigTask {
             if (toStorage) {
                 String err = st.deposit(d);
                 if (err == null) {
-                    dirtyUids.add(StorageData.uidOf(d));
+                    String duid = StorageData.uidOf(d);
+                    dirtyUids.add(duid);
+                    if (urec != null) {
+                        UndoHub uh = UndoHub.get();
+                        if (uh != null) uh.recordDrop(urec, duid, d.stackSize);
+                    }
                 } else {
                     // never eat a player's items: storage rejected (NBT budget/cap) -> drop on ground
                     player.dropPlayerItemWithRandomChoice(d, false);
@@ -241,12 +275,18 @@ public class StaffDigTask {
         }
         int xp = 0;
         try {
-            xp = b.getExpDrop(world, world.getBlockMetadata(x, y, z), snap.fortune);
+            xp = b.getExpDrop(world, meta, snap.fortune);
         } catch (Throwable ignored) {
         }
         if (xp > 0) {
-            if (toStorage) st.addRes("xp", xp);
-            else player.addExperience(xp);
+            if (toStorage) {
+                if (st.addRes("xp", xp) && urec != null) {
+                    UndoHub uh = UndoHub.get();
+                    if (uh != null) uh.recordXp(urec, xp);
+                }
+            } else {
+                player.addExperience(xp);
+            }
         }
         world.setBlockToAir(x, y, z);
     }

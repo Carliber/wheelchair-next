@@ -68,6 +68,8 @@ public class CarliberMod {
     /** exp lock: fix vanilla experience level (excess auto-banked into / shortfall auto-withdrawn from storage "xp") */
     public static boolean expLockEnabled = false;
     public static int expLockLevel = 30;
+    /** cheat: allow /carliber cheat structure <type> [x z] to summon a vanilla structure (cfg [cheat] structure, default off) */
+    public static boolean cheatStructure = false;
 
     public static SimpleNetworkWrapper network;
 
@@ -115,9 +117,17 @@ public class CarliberMod {
                 "Exp lock: keep every online player at expLock.level; excess xp is banked into storage 'xp', shortfall withdrawn (best effort)").getBoolean(false);
         expLockLevel = Math.max(0, cfg.get("expLock", "level", 30,
                 "Exp lock target vanilla experience level").getInt());
+        cheatStructure = cfg.get("cheat", "structure", false,
+                "Cheat: allow /carliber cheat structure <village|mineshaft|stronghold|scattered|dungeon> [x z] to generate a vanilla structure on the spot").getBoolean(false);
         carliber.value.AccelHub.setDeny(cfg.get("accel", "deny", new String[0],
                 "Acceleration marks never extra-tick these blocks (one block registry name per line).\n"
               + "Keep energy-transfer blocks here: extra ticks amplify their own loop; '#' lines are comments").getStringList());
+        carliber.value.UndoHub.setMaxBlocks(cfg.get("undo", "maxBlocks", 4096,
+                "Undo snapshot cap for staff 挖空/整地 (one record per changed block; beyond it the snapshot is marked\n"
+              + "incomplete and /carliber undo refuses; clamped 64..65536)").getInt());
+        carliber.value.AccelHub.setBudgetMs(cfg.get("accel", "budgetMs", 8,
+                "Accel extra-work per-tick budget in ms at idle load (0 = never extra-tick; clamped 0..50;\n"
+              + "shrinks automatically once the server average MSPT passes 25 ms, paused above 48 ms)").getInt());
         if (cfg.hasChanged()) cfg.save();
 
         proxy.preInit(); // client: keybind O + task queue
@@ -176,6 +186,8 @@ public class CarliberMod {
         carliber.server.EnergyTick.install();
         // acceleration-mark engine (TE extra ticks + entity timers)
         carliber.value.AccelHub.install();
+        // world time / weather lock (T559: 永昼/永夜 + 晴/雨/雷暴)
+        carliber.value.WorldControl.install();
         // virtual facility cycle (crop/tree/flower/fruit lines)
         carliber.server.FacilityTick.install();
         // exp lock: fix vanilla experience level, auto bank/withdraw storage "xp" (cfg expLock.enabled)

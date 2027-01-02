@@ -60,8 +60,14 @@ public class PacketStaffDig implements IMessage {
                             new StaffDigTask.ListCells(w, one, msg.x, msg.y, msg.z, false), snap, false);
                     return;
                 }
+                // T555: 挖空 (mode 2) opens a fresh undo snapshot; blocks+drops are appended by the dig task
+                boolean undoRec = snap.mode == 2;
+                if (undoRec) {
+                    carliber.value.UndoHub uh = carliber.value.UndoHub.get();
+                    if (uh != null) uh.begin("挖空", p.getCommandSenderName());
+                }
                 StaffDigTask.start(p,
-                        StaffDigTask.producer(w, msg.x, msg.y, msg.z, snap, faceOf(p, msg)), snap, true);
+                        StaffDigTask.producer(w, msg.x, msg.y, msg.z, snap, faceOf(p, msg)), snap, true, undoRec);
             } catch (Throwable t) {
                 cpw.mods.fml.common.FMLLog.warning("[carliber] staff dig failed: %s",
                         new Object[]{String.valueOf(t)});

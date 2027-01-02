@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>carliber 终端 · MC 1.7.10 原版风原型 v3</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#2c2c2c}
+body{padding:6px 0 20px;font-family:"Courier New",monospace;color:#e0e0e0}
+#bar{width:min(1180px,96vw);margin:0 auto 4px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.pbtn{font-family:inherit;font-size:11px;color:#e0e0e0;cursor:pointer;padding:2px 7px;background:linear-gradient(#6b6b6b,#707070 40%,#565656);border:1px solid #030303;box-shadow:inset 0 1px 0 #aaa}
+.pbtn:hover{background:linear-gradient(#bec7ff,#808ac1 40%,#5c669d);color:#ffffa0}
+.pbtn.on{background:#c6c6c6;color:#404040;box-shadow:none}
+#scrwrap{width:fit-content;max-width:96vw;margin:0 auto;overflow:auto}
+#scr{position:relative;outline:1px solid #555;background:#1a1a1a}
+.cap{width:min(1180px,96vw);margin:6px auto 0;font-size:11px;color:#888;text-align:center}
+.notes{width:min(1180px,96vw);margin:12px auto 0;padding-top:8px;border-top:1px solid #444;color:#999;font-size:12px;line-height:1.6}
+.notes h2{font-size:13px;font-weight:normal;color:#ddd;margin-bottom:4px}
+.notes b{font-weight:normal;color:#e0e0e0}
+.notes code{font-family:inherit;color:#cfc}
+.notes p{margin:3px 0}
+
+/* ===== 逻辑画布：1px = 1 GUI px，外层按 z 缩放 ===== */
+.gui{position:absolute;left:0;top:0;background:#1a1a1a;overflow:hidden;
+  font-family:"Courier New","Songti SC",monospace;font-size:8px;line-height:10px;color:#404040;
+  -webkit-font-smoothing:none;text-rendering:optimizeSpeed}
+.gui *{box-sizing:border-box;margin:0;padding:0;font-family:inherit;font-weight:normal}
+.gui ::-webkit-scrollbar{width:0;height:0}
+.gui .scroll{overflow-y:auto;flex:1;min-width:0;scrollbar-width:none}
+.gui img{image-rendering:pixelated}
+
+/* 页签（原版创造页签风，横向一排在面板顶外侧） */
+.tabs{position:absolute;left:6px;top:3px;display:flex;gap:1px;z-index:10}
+.tab{height:15px;padding:0 4px;font-size:8px;line-height:13px;color:#e0e0e0;text-shadow:1px 1px 0 #3f3f3f;
+  background:#8b8b8b;border:1px solid #030303;border-bottom:none;cursor:pointer;
+  box-shadow:inset 1px 1px 0 #ddd,inset -1px 0 0 #555}
+.tab:hover{background:#9c9c9c}
+.tab.on{height:17px;margin-top:-1px;background:#c6c6c6;color:#303030;text-shadow:none;
+  box-shadow:inset 1px 1px 0 #fff;line-height:15px;z-index:11}
+
+/* 面板 */
+.panel{position:absolute;background:#c6c6c6;border:1px solid #030303;
+  box-shadow:inset 1px 1px 0 #fff,inset -1px -1px 0 #555;
+  padding:4px 4px 2px;display:flex;flex-direction:column;overflow:hidden}
+.ph{flex:none;display:flex;justify-content:space-between;align-items:baseline;gap:6px;
+  border-bottom:1px solid #a8a8a8;padding-bottom:1px;margin-bottom:2px}
+.ph .t{color:#303030}
+.ph .s{color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbody{flex:1;min-height:0;display:flex;flex-direction:column;gap:2px}
+.hint{flex:none;height:10px;line-height:10px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+
+/* 节标题：层级靠标题+下划线，不用卡片框 */
+.st{flex:none;display:flex;justify-content:space-between;gap:4px;color:#303030;
+  border-bottom:1px solid #999;padding-bottom:1px;margin:1px 0 1px}
+.st small{color:#555}
+
+/* 文字/原版语义色 */
+.dim{color:#555}.g{color:#303030}
+.xp{color:#80ff20;text-shadow:1px 1px 0 #1c3f10}
+.red{color:#ff5555;text-shadow:1px 1px 0 #3f1515}
+.ylw{color:#ffff55;text-shadow:1px 1px 0 #3f3f15}
+
+/* 控件（按钮 14 高；原版 widgets.png 渐变 + 蓝紫 hover） */
+.btn{height:14px;padding:0 4px;font-size:8px;line-height:12px;color:#e0e0e0;cursor:pointer;white-space:nowrap;flex:none;
+  display:inline-flex;align-items:center;justify-content:center;
+  background:linear-gradient(#6b6b6b,#707070 40%,#565656);border:1px solid #030303;box-shadow:inset 0 1px 0 #aaa}
+.btn:hover{background:linear-gradient(#bec7ff,#808ac1 40%,#5c669d);color:#ffffa0}
+.btn.on{background:#c6c6c6;box-shadow:none;color:#404040;cursor:default}
+.btn.xs{width:14px;padding:0}
+.chk{width:10px;height:10px;flex:none;background:#8b8b8b;border:1px solid;border-color:#373737 #fff #fff #373737;
+  position:relative;display:inline-block;cursor:pointer;vertical-align:-1px}
+.chk.on::after{content:"";position:absolute;left:2px;top:2px;right:2px;bottom:2px;background:#303030}
+.rad{width:8px;height:8px;flex:none;background:#8b8b8b;border:1px solid;border-color:#373737 #fff #fff #373737;
+  position:relative;display:inline-block;cursor:pointer}
+.rad.on::after{content:"";position:absolute;left:1px;top:1px;right:1px;bottom:1px;background:#303030}
+.inp{height:14px;background:#000;border:1px solid #a0a0a0;color:#e0e0e0;font-size:8px;line-height:12px;
+  padding:0 2px;outline:none;flex:none}
+.inp:focus{border-color:#fff}
+.inp.num{width:22px;text-align:center;padding:0}
+.inp::placeholder{color:#666}
+.rl{display:inline-flex;align-items:center;gap:2px;white-space:nowrap;flex:none}
+.radios{display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.radios.wrap{flex-wrap:wrap}
+.trow{flex:none;display:flex;align-items:center;gap:3px;min-height:14px;overflow:hidden}
+.stepper{display:inline-flex;align-items:center;gap:1px;flex:none}
+.sv{display:inline-block;min-width:22px;text-align:center;color:#303030}
+
+/* 槽 18×18 / 图标 16×16 */
+.slot{width:18px;height:18px;flex:none;background:#8b8b8b;border:1px solid;border-color:#373737 #fff #fff #373737;
+  position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.slot img{width:16px;height:16px;display:block}
+.slot .c{position:absolute;right:0;bottom:-1px;font-size:8px;line-height:8px;color:#fff;text-shadow:1px 1px 0 #3f3f3f}
+.slot .n{position:absolute;right:1px;top:1px;width:2px;height:2px;background:#fff}
+.slot:hover{box-shadow:inset 0 0 0 2px rgba(255,255,255,.55)}
+.slot.sel{box-shadow:inset 0 0 0 2px #fff}
+.slot.static{cursor:default}
+.slot.static:hover{box-shadow:none}
+.slot.static.sel{box-shadow:inset 0 0 0 2px #fff}
+.grid{display:grid;align-content:start;justify-content:start}
+.ico16{width:16px;height:16px;flex:none}
+
+/* 自绘滚动条：宽 8，knob 4×24 */
+.sw{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.sw .scroll{padding-right:10px}
+.sb{position:absolute;right:0;top:0;bottom:0;width:8px;background:#8b8b8b;border:1px solid;border-color:#373737 #fff #fff #373737}
+.sb .knob{position:absolute;left:1px;width:4px;height:24px;background:#c6c6c6;border:1px solid;border-color:#fff #555 #555 #fff}
+
+/* 仓库 */
+.resbar{flex:none;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap;height:18px}
+.rc{display:inline-flex;align-items:center;gap:2px;background:none;border:none;color:#404040;cursor:pointer;font-size:8px;padding:0;flex:none}
+.rc .rt b{color:#303030}
+.rc:hover .rt{color:#303030}
+.drow{flex:none;display:flex;align-items:center;gap:4px;height:16px;white-space:nowrap;overflow:hidden}
+.bp{flex:none;display:flex;flex-direction:column;align-items:center;gap:3px}
+.empty{grid-column:1/-1;color:#555;padding:6px 0}
+
+/* 制作 */
+.cols{flex:1;min-height:0;display:flex;gap:4px}
+.col{min-width:0;min-height:0;display:flex;flex-direction:column;gap:2px}
+.cwrap{display:flex;align-items:center;gap:4px;flex:none}
+.grid3{display:grid;grid-template-columns:repeat(3,18px)}
+.arrow{width:24px;height:16px;flex:none;background:#373737;clip-path:polygon(0 35%,45% 35%,45% 10%,100% 50%,45% 90%,45% 65%,0 65%)}
+.arrow.light{background:#fff}
+.cinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.ml{display:flex;align-items:center;gap:3px;white-space:nowrap;height:14px}
+.ml img{width:16px;height:16px;flex:none}
+.brow{display:flex;align-items:center;gap:3px;flex:none}
+.douts{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
+.row2{flex:none;display:flex;align-items:center;gap:3px;white-space:nowrap;overflow:hidden}
+.srow2{display:flex;align-items:center;gap:3px;height:18px;border-bottom:1px solid #b8b8b8;white-space:nowrap;flex:none}
+.srow2 .sname{color:#303030;width:66px;overflow:hidden;flex:none}
+
+/* 列表行（下划线分隔，不加外框） */
+.erow{display:flex;align-items:center;gap:4px;height:18px;border-bottom:1px solid #bcbcbc;white-space:nowrap;flex:none}
+.erow.sel{background:rgba(0,0,0,.10)}
+.erow.have{background:rgba(255,170,0,.12)}
+.erow.conf{background:rgba(255,85,85,.14)}
+.ename{color:#303030;width:72px;flex:none;overflow:hidden}
+.numv{min-width:18px;text-align:center;color:#303030}
+
+/* 设施 */
+.frow{display:flex;align-items:center;gap:3px;height:22px;border-bottom:1px solid #bcbcbc;white-space:nowrap;flex:none}
+.frow .fn{color:#303030;width:48px;overflow:hidden;flex:none}
+.frow .fout{color:#555;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.frow.off .fn,.frow.off .fout{color:#777}
+.bar{width:34px;height:6px;flex:none;background:#373737;border:1px solid #030303}
+.bar i{display:block;height:100%;background:#fff}
+.tag{display:inline-flex;align-items:center;height:10px;padding:0 2px;border:1px solid #8a8a8a;background:rgba(0,0,0,.06);color:#404040;flex:none}
+.tag.y{border-color:#a89838;background:rgba(0,0,0,.18);color:#ffff55;text-shadow:1px 1px 0 #3f3f15}
+.tag.r{border-color:#b05050;background:rgba(0,0,0,.14);color:#ff5555;text-shadow:1px 1px 0 #3f1515}
+
+/* 手杖 */
+.mopt{display:flex;align-items:center;gap:4px;height:22px;cursor:pointer;border-bottom:1px solid #bcbcbc;padding:0 1px;flex:none}
+.mopt:hover{background:rgba(0,0,0,.06)}
+.mopt.on{background:rgba(0,0,0,.10)}
+.mopt b{display:block;color:#303030}
+.mopt small{display:block;color:#555;line-height:10px}
+.help{color:#555;line-height:12px}
+.prow{display:flex;align-items:center;gap:4px;min-height:14px;flex-wrap:wrap}
+.prow > b{width:26px;flex:none;color:#303030}
+
+/* 能源 / 加速 */
+.poolrow{flex:none;display:flex;align-items:center;gap:6px;height:18px;white-space:nowrap;overflow:hidden}
+.poolval{color:#303030}
+.dtag{width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.dtag.s{color:#80ff20;text-shadow:1px 1px 0 #1c3f10}
+.dtag.t{color:#ff5555;text-shadow:1px 1px 0 #3f1515}
+
+/* 设置 */
+.srowx,.kv{display:flex;align-items:center;justify-content:space-between;gap:4px;height:16px;border-bottom:1px solid #bcbcbc;white-space:nowrap;flex:none}
+.kv span:first-child{color:#555}
+</style>
+</head>
+<body>
+
+<div id="bar"></div>
+<div id="scrwrap"><div id="scr"><div class="gui" id="gui"></div></div></div>
+<div class="cap" id="cap"></div>
+
+<section class="notes" id="notes"></section>
+
+<script>
+/* ===== 预览参数 + ScaledResolution（逐行同 forgeBin 1.7.10 实证） ===== */
+const QS = (function(){
+  function q(k,d){ const m = location.search.match(new RegExp('[?&]'+k+'=([^&]*)')); return m ? decodeURIComponent(m[1]) : d; }
+  const r = q('res','1920x1080').split('x');
+  return { rw:Math.max(320,+r[0]||1920), rh:Math.max(240,+(r[1]||1080)),
+           gs:Math.min(3,Math.max(0,+q('gs',0)||0)),
+           uni:q('uni','1')==='0'?0:1,
+           z:Math.min(4,Math.max(1,+q('z',2)||2)),
+           page:q('page','storage') };
+})();
+function scaleFactor(w,h,gs,uni){
+  let f=1, k=(gs===0?1000:gs);
+  while(f<k && Math.floor(w/(f+1))>=320 && Math.floor(h/(f+1))>=240) f++;
+  if(uni && f%2!==0 && f!==1) f--;
+  return f;
+}
+const FACTOR = scaleFactor(QS.rw, QS.rh, QS.gs, QS.uni);
+const CW = Math.ceil(QS.rw / FACTOR), CH = Math.ceil(QS.rh / FACTOR);
+/* 面板内可用区：面板 x=4 y=18 w=CW-8 h=CH-22；边框 2 + padding(4+2) + 提示 10+2 */
+const DIM = { panelX:4, panelY:18, panelW:CW-8, panelH:CH-22, bodyW:CW-18, bodyH:CH-42 };
+
+/* ===== 像素图标（8×8 矩阵 ×2 → 16×16 dataURL） ===== */
+const SH = {
+  gem:['..dddd..','.dwwabd.','dwaabbbd','dwabbbcd','.dabbcd.','..dbcd..','...dd...','........'],
+  ingot:['........','..dddd..','.dwwabd.','dwaabbbd','dabbbccd','.dbbccd.','..dddd..','........'],
+  block:['dddddddd','dwaaaabd','dabbbbbd','dabcbbbd','dabbbbbd','dabbccbd','dbbbbccd','dddddddd'],
+  mottle:['dddddddd','dbabbabd','dabbaabd','dbbabbad','daabbabd','dbabbabd','dabbabdd','dddddddd'],
+  log:['dddddddd','dxbaabxd','dxbacaxd','dxbaabxd','dxbacaxd','dxbaabxd','dxbacaxd','dddddddd'],
+  sapling:['..dyyd..','.dyyyyd.','dyyyyyyd','.dyyyyd.','..dxxd..','...xx...','...xx...','..dxxd..'],
+  apple:['...dy...','..dyy...','.dddddd.','dwaabbbd','dwabbbcd','dabbbccd','.dbbccd.','..dddd..'],
+  orb:['..dddd..','.dwaabd.','dwaabbbd','dwabbbcd','dabbbccd','.dbbbcd.','..dddd..','........'],
+  wheat:['...dyd..','..dydyd.','.dydydy.','.dydydy.','..dydyd.','...dyd..','...dxd..','...dd...'],
+  carrot:['....dyy.','...dyyd.','...ddd..','..dabd..','.dabbd..','.dabcd..','..ddd...','........'],
+  seeds:['........','..d.d...','.dyydy..','..dyd...','.dyydy..','..d.d...','........','........'],
+  sword:['......dd','.....dwd','....dwd.','...dwd..','..dwd...','.dxd....','dxdx....','ddd.....'],
+  pickaxe:['.dddddd.','dwabbabd','dddxxddd','...dx...','...dx...','...dx...','...dx...','...dd...'],
+  bow:['..dd....','.dxbd...','.dx.bd..','.dx..bd.','.dx..bd.','.dx.bd..','.dxbd...','..dd....'],
+  bucket:['........','.dddddd.','.dwwwwd.','.dwyywd.','.dwyywd.','..dwwd..','..dwwd..','..dddd..'],
+  potion:['...dd...','...xx...','..dddd..','.dwaabd.','dwaabbbd','dwabbbcd','.dabbbd.','..dddd..'],
+  book:['..dddd..','.dwaabd.','dwabbabd','dwabbabd','dwabbabd','dwabbabd','.dabbcd.','..dddd..'],
+  bone:['.dd..dd.','dwddddwd','.dwwwwd.','..dwwd..','..dwwd..','.dwwwwd.','dwddddwd','.dd..dd.'],
+  feather:['......dd','.....dwd','....dwd.','...dwd..','..dwd...','.dwd....','dwd.....','dd......'],
+  string:['..dd....','.dwwd...','dw..wd..','.dwwd...','...dwwd.','...dw.d.','....dd..','........'],
+  powder:['........','..dd....','.dwdd...','dwdbdd..','.dbdbd..','..dddd..','........','........'],
+  hide:['........','.dddddd.','dwaaaabd','dabbbbbd','dabbbccd','dbbbccdd','.dddddd.','........'],
+  rod:['......dd','.....dyy','....dyyd','...dyyd.','..dyyd..','.dyyd...','dyyd....','ddd.....'],
+  eye:['.dddddd.','dwwwwwwd','dwwyywwd','dwykkywd','dwykkywd','dwwyywwd','dwwwwwwd','.dddddd.'],
+  bolt:['....dddd','...dyyd.','..dyyd..','.dyyyd..','.dyyyyd.','..dyyd..','...dd...','........'],
+  mob:['.dd..dd.','dbaddbad','dbkbbkbd','dbbbbbbd','dbbyybbd','.dbbbbd.','..dbbd..','...dd...'],
+  bird:['...dd...','..dwwd..','.dwkwwd.','.dwywwd.','..dwwd..','..dwwd..','.dwwwd..','..dddd..']
+};
+const BASE = {d:'#2a2a2a',w:'#ffffff',a:'#e0e0e0',b:'#b8b8b8',c:'#808080',x:'#7a5a32',y:'#5a3d1e',k:'#101010'};
+const DEF = {
+  gemCyan:['gem',{a:'#8ff4ff',b:'#3cc7d8',c:'#1f7f99',d:'#0e2a36'}],
+  gemEmerald:['gem',{a:'#9cf2a0',b:'#3fb85a',c:'#1f7a3a',d:'#0e2a18'}],
+  gemLapis:['gem',{a:'#8fa0f0',b:'#4058c8',c:'#24348a',d:'#0e1438'}],
+  aspectGem:['gem',{a:'#e0a0ff',b:'#a050d0',c:'#6a2a90',d:'#240e30'}],
+  ingotIron:['ingot',{a:'#ffffff',b:'#c8c8c8',c:'#8a8a8a',d:'#3a3a3a'}],
+  ingotGold:['ingot',{a:'#fff1a0',b:'#f0c020',c:'#b08010',d:'#4a3408'}],
+  orbCoal:['orb',{a:'#6a6a6a',b:'#3a3a3a',c:'#202020',d:'#101010'}],
+  orbPotato:['orb',{a:'#e0c080',b:'#b89050',c:'#886830',d:'#4a3418'}],
+  orbMelon:['orb',{a:'#80e060',b:'#3ea840',c:'#1f7028',d:'#0e3214'}],
+  orbPumpkin:['orb',{a:'#ffb050',b:'#e08020',c:'#a05010',d:'#3a2008'}],
+  orbEgg:['orb',{a:'#ffffff',b:'#e8e0d0',c:'#b8b0a0',d:'#6a5a48'}],
+  orbPearl:['orb',{a:'#80e0d0',b:'#2a8070',c:'#145048',d:'#082420'}],
+  orbWart:['orb',{a:'#d05050',b:'#8a1f1f',c:'#5a1010',d:'#2a0808'}],
+  orbSlime:['orb',{a:'#b0f090',b:'#60c040',c:'#2a8018',d:'#123a0a'}],
+  orbClay:['orb',{a:'#ffffff',b:'#d0d0d0',c:'#a0a0a0',d:'#4a4a4a'}],
+  orbGrape:['orb',{a:'#c080e0',b:'#7a3aa0',c:'#4a2070',d:'#1e0c2c'}],
+  manaOrb:['orb',{a:'#a0c0ff',b:'#5a7ae0',c:'#3048a0',d:'#101a40'}],
+  blockStone:['block',{a:'#b0b0b0',b:'#8a8a8a',c:'#606060',d:'#3a3a3a'}],
+  blockObsidian:['block',{a:'#6a4a8a',b:'#2a1f3a',c:'#1a1228',d:'#08060f',w:'#9a7ac0'}],
+  blockWool:['block',{a:'#ffffff',b:'#e0e0e0',c:'#b0b0b0',d:'#6a6a6a'}],
+  mottleCobble:['mottle',{a:'#a8a8a8',b:'#7a7a7a',c:'#525252',d:'#343434'}],
+  endstone:['mottle',{a:'#f0f0c8',b:'#d8d8a0',c:'#a8a870',d:'#5a5a3a'}],
+  glowstone:['mottle',{a:'#fff8a0',b:'#f0c840',c:'#b08a20',d:'#5a4410'}],
+  log:['log',{a:'#c0a070',b:'#9a7a4a',c:'#6a4a24',d:'#2a1c0e',x:'#8a6a3a'}],
+  sapling:['sapling',{y:'#60c040',x:'#8a6a3a',d:'#1e4014'}],
+  wheat:['wheat',{y:'#f0d060',a:'#ffe080',b:'#e0b040',c:'#a87820',x:'#8a6a20',d:'#3a2a08'}],
+  seeds:['seeds',{y:'#b8d060',d:'#3a4a18'}],
+  carrot:['carrot',{a:'#ffb050',b:'#e07a20',c:'#a04a10',y:'#5ad040',d:'#4a2008'}],
+  apple:['apple',{a:'#ff8080',b:'#d83030',c:'#901818',y:'#5ad040',x:'#6a4a20',d:'#3a0808'}],
+  hideBread:['hide',{a:'#f0c880',b:'#c89040',c:'#906020',d:'#4a2e08'}],
+  hideBeef:['hide',{a:'#f08080',b:'#c84848',c:'#8a2828',d:'#3a1010'}],
+  hideChicken:['hide',{a:'#f8d0c0',b:'#d8a090',c:'#a07060',d:'#402820'}],
+  hideLeather:['hide',{a:'#c08850',b:'#8a5a2a',c:'#5a3a18',d:'#2a1808'}],
+  feather:['feather',{w:'#ffffff',d:'#808080'}],
+  bone:['bone',{w:'#f0f0f0',d:'#5a5a5a'}],
+  string:['string',{w:'#f0f0f0',d:'#a0a0a0'}],
+  powderRed:['powder',{b:'#d83030',d:'#3a0808',w:'#ff8080'}],
+  powderGray:['powder',{b:'#707070',d:'#222222',w:'#b0b0b0'}],
+  rodBlaze:['rod',{y:'#f0c020',d:'#7a5a10'}],
+  rodStick:['rod',{y:'#c09050',d:'#4a3010'}],
+  potionXp:['potion',{a:'#c0ff80',b:'#60d040',c:'#2a8a28',x:'#8a6a40',d:'#1c3010'}],
+  potionRed:['potion',{a:'#ff9090',b:'#e04040',c:'#a02020',x:'#8a6a40',d:'#3a1010'}],
+  bookPurple:['book',{a:'#b080e0',b:'#7040a8',c:'#4a2878',w:'#f0e0ff',d:'#1a0e2a'}],
+  swordDiamond:['sword',{a:'#8ff4ff',b:'#3cc7d8',c:'#1f7f99',w:'#eaffff',x:'#8a6a40',d:'#16323c'}],
+  bow:['bow',{d:'#3a2410',x:'#6a4a20',b:'#c89050'}],
+  bucketWater:['bucket',{w:'#c8c8c8',y:'#3c78e8',d:'#3a3a3a'}],
+  bucketLava:['bucket',{w:'#c8c8c8',y:'#f08020',d:'#3a3a3a'}],
+  eye:['eye',{w:'#f0f0f0',y:'#e04040',k:'#101010',d:'#3a2a2a'}],
+  rfBolt:['bolt',{y:'#f0d040',d:'#6a5410'}],
+  pickaxeIron:['pickaxe',{w:'#ffffff',a:'#e0e0e0',b:'#b0b0b0',c:'#808080',x:'#8a6a3a',d:'#2a2a2a'}],
+  mobCow:['mob',{b:'#5a3d1e',a:'#f0f0f0',y:'#d8a8a8',k:'#101010',d:'#1e140a'}],
+  mobChicken:['bird',{w:'#f0f0f0',k:'#101010',y:'#f0c020',d:'#5a5a5a'}],
+  mobSheepW:['mob',{b:'#f0f0f0',a:'#ffffff',y:'#e0c0c0',k:'#101010',d:'#6a6a6a'}],
+  mobSheepB:['mob',{b:'#3a3a3a',a:'#555555',y:'#888888',k:'#101010',d:'#101010'}],
+  mobPig:['mob',{b:'#f0a0a0',a:'#ffc0c0',y:'#d07070',k:'#101010',d:'#6a3030'}],
+  mobHorse:['mob',{b:'#8a5a2a',a:'#c08040',y:'#6a3a18',k:'#101010',d:'#2a1808'}],
+  mobWolf:['mob',{b:'#c0c0c0',a:'#e0e0e0',y:'#808080',k:'#101010',d:'#3a3a3a'}],
+  mobRabbit:['mob',{b:'#c8a070',a:'#e8c8a0',y:'#b08060',k:'#101010',d:'#4a3420'}],
+  mobBat:['mob',{b:'#4a4a6a',a:'#6a6a8a',y:'#2a2a3a',k:'#101010',d:'#14141e'}],
+  mobZombie:['mob',{b:'#4a8a3a',a:'#62a84a',y:'#2a5a1e',k:'#101010',d:'#142a0e'}],
+  mobBlaze:['mob',{b:'#f0c020',a:'#fff080',y:'#e06010',k:'#101010',d:'#6a3a08'}],
+  mottleDirt:['mottle',{a:'#a07850',b:'#7a5a38',c:'#5a3e24',d:'#2e1e10'}],
+  mottleSand:['mottle',{a:'#f0e0a0',b:'#d8c078',c:'#b09850',d:'#5a4a20'}],
+  mottleGravel:['mottle',{a:'#c0c0c0',b:'#9a9a9a',c:'#707070',d:'#3a3a3a'}],
+  blockPlanks:['block',{a:'#d0b078',b:'#b08a50',c:'#806030',d:'#3e2a10'}],
+  blockWorkbench:['block',{a:'#c8a068',b:'#9a7040',c:'#6a4a24',d:'#2e1c0a',w:'#e8c890'}],
+  blockFurnace:['block',{a:'#b0b0b0',b:'#8a8a8a',c:'#5a5a5a',d:'#303030',w:'#e0e0e0'}],
+  blockChest:['block',{a:'#d0a040',b:'#a87820',c:'#7a5410',d:'#3a2408',w:'#f0d080'}],
+  blockGlass:['block',{a:'#e0f0f8',b:'#b8d0e0',c:'#88a8c0',d:'#4a6070',w:'#ffffff'}],
+  blockIronBlk:['block',{a:'#f0f0f0',b:'#c8c8c8',c:'#9a9a9a',d:'#4a4a4a'}],
+  blockGoldBlk:['block',{a:'#fff1a0',b:'#f0c020',c:'#b08010',d:'#4a3408'}],
+  blockDiamondBlk:['block',{a:'#8ff4ff',b:'#3cc7d8',c:'#1f7f99',d:'#0e2a36'}],
+  blockEmeraldBlk:['block',{a:'#9cf2a0',b:'#3fb85a',c:'#1f7a3a',d:'#0e2a18'}],
+  blockLapisBlk:['block',{a:'#8fa0f0',b:'#4058c8',c:'#24348a',d:'#0e1438'}],
+  blockRedstoneBlk:['block',{a:'#ff8080',b:'#d83030',c:'#901818',d:'#3a0808'}],
+  blockCoalBlk:['block',{a:'#6a6a6a',b:'#3a3a3a',c:'#222222',d:'#101010'}],
+  blockWoolRed:['block',{a:'#ff9898',b:'#d84040',c:'#a02020',d:'#4a1010'}],
+  blockWoolBlue:['block',{a:'#98b0ff',b:'#4868d0',c:'#283a90',d:'#101a40'}],
+  blockWoolYellow:['block',{a:'#fff090',b:'#e8c820',c:'#b09010',d:'#4a3a08'}],
+  blockWoolBlack:['block',{a:'#5a5a5a',b:'#3a3a3a',c:'#242424',d:'#101010'}],
+  mottleBricks:['mottle',{a:'#d07060',b:'#a84838',c:'#7a2e22',d:'#3a1008'}],
+  blockStoneBrick:['block',{a:'#c0c0c0',b:'#9a9a9a',c:'#707070',d:'#3a3a3a'}],
+  mottleNether:['mottle',{a:'#b05048',b:'#803030',c:'#5a1c1c',d:'#2a0808'}],
+  mottleSoul:['mottle',{a:'#a08068',b:'#7a5c48',c:'#5a3e30',d:'#2a1a12'}],
+  mottleQuartz:['mottle',{a:'#f4f0e8',b:'#ddd8cc',c:'#b8b0a0',d:'#6a6250'}],
+  powderYellow:['powder',{b:'#f0c840',d:'#5a4410',w:'#fff8a0'}],
+  powderOrange:['powder',{b:'#e08020',d:'#4a2408',w:'#ffc060'}],
+  powderWhite:['powder',{b:'#e8e8e8',d:'#5a5a5a',w:'#ffffff'}],
+  appleGold:['apple',{a:'#fff1a0',b:'#f0c020',c:'#b08010',y:'#fff1a0',x:'#8a6a20',d:'#3a2a08'}],
+  bookBrown:['book',{a:'#c89050',b:'#8a5a2a',c:'#5a3a18',w:'#f0e0c0',d:'#2a1808'}],
+  hidePaper:['hide',{a:'#ffffff',b:'#f0f0f0',c:'#d0d0d0',d:'#6a6a6a'}],
+  hideRotten:['hide',{a:'#a88060',b:'#7a5a38',c:'#5a3e22',d:'#2a1a0a'}],
+  orbMagma:['orb',{a:'#ffc060',b:'#e07020',c:'#a04010',d:'#3a1804'}],
+  orbTear:['orb',{a:'#e0f0f8',b:'#b0d0e0',c:'#7898b0',d:'#304858'}],
+  orbStar:['orb',{a:'#e0ffff',b:'#a0e0e0',c:'#60a0a0',d:'#204040'}],
+  orbDragon:['orb',{a:'#6a4a8a',b:'#2a1f3a',c:'#1a1228',d:'#08060f'}],
+  swordIron:['sword',{a:'#ffffff',b:'#d0d0d0',c:'#a0a0a0',w:'#ffffff',x:'#8a6a40',d:'#3a3a3a'}],
+  bucketEmpty:['bucket',{w:'#c8c8c8',y:'#a0a0a0',d:'#3a3a3a'}],
+  orbCompass:['orb',{a:'#ffb0b0',b:'#c04040',c:'#801818',d:'#300808'}],
+  orbClock:['orb',{a:'#fff090',b:'#e8c820',c:'#b09010',d:'#4a3a08'}]
+};
+const ICON = {};
+(function buildIcons(){
+  for(const key in DEF){
+    const sh = SH[DEF[key][0]], pal = DEF[key][1];
+    const c = document.createElement('canvas'); c.width = 8; c.height = 8;
+    const ctx = c.getContext('2d');
+    for(let y=0;y<8;y++) for(let x=0;x<8;x++){
+      const ch = sh[y][x]; if(ch === '.' || !ch) continue;
+      ctx.fillStyle = pal[ch] || BASE[ch] || '#f0f'; ctx.fillRect(x,y,1,1);
+    }
+    ICON[key] = c.toDataURL();
+  }
+})();
+/* ===== 数据（模拟真实数值） ===== */
+const ITEMS = [
+  {id:'diamond', n:'钻石', ico:'gemCyan', count:1024, uid:'minecraft:diamond'},
+  {id:'iron', n:'铁锭', ico:'ingotIron', count:12480, uid:'minecraft:iron_ingot'},
+  {id:'gold', n:'金锭', ico:'ingotGold', count:3200, uid:'minecraft:gold_ingot'},
+  {id:'emerald', n:'绿宝石', ico:'gemEmerald', count:512, uid:'minecraft:emerald'},
+  {id:'coal', n:'煤炭', ico:'orbCoal', count:5120, uid:'minecraft:coal'},
+  {id:'redstone', n:'红石粉', ico:'powderRed', count:3840, uid:'minecraft:redstone'},
+  {id:'lapis', n:'青金石', ico:'gemLapis', count:1280, uid:'minecraft:dye:4'},
+  {id:'cobble', n:'圆石', ico:'mottleCobble', count:24000, uid:'minecraft:cobblestone'},
+  {id:'stone', n:'石头', ico:'blockStone', count:6400, uid:'minecraft:stone'},
+  {id:'obsidian', n:'黑曜石', ico:'blockObsidian', count:64, uid:'minecraft:obsidian'},
+  {id:'wheat', n:'小麦', ico:'wheat', count:8640, uid:'minecraft:wheat'},
+  {id:'carrot', n:'胡萝卜', ico:'carrot', count:3120, uid:'minecraft:carrot'},
+  {id:'potato', n:'马铃薯', ico:'orbPotato', count:2048, uid:'minecraft:potato'},
+  {id:'seeds', n:'小麦种子', ico:'seeds', count:4096, uid:'minecraft:seeds'},
+  {id:'melon', n:'西瓜片', ico:'orbMelon', count:512, uid:'minecraft:melon'},
+  {id:'pumpkin', n:'南瓜', ico:'orbPumpkin', count:96, uid:'minecraft:pumpkin'},
+  {id:'apple', n:'苹果', ico:'apple', count:512, uid:'minecraft:apple'},
+  {id:'bread', n:'面包', ico:'hideBread', count:320, uid:'minecraft:bread'},
+  {id:'egg', n:'鸡蛋', ico:'orbEgg', count:1024, uid:'minecraft:egg'},
+  {id:'beef', n:'生牛肉', ico:'hideBeef', count:448, uid:'minecraft:beef'},
+  {id:'chicken', n:'生鸡肉', ico:'hideChicken', count:288, uid:'minecraft:chicken'},
+  {id:'leather', n:'皮革', ico:'hideLeather', count:512, uid:'minecraft:leather'},
+  {id:'wool', n:'白色羊毛', ico:'blockWool', count:1024, uid:'minecraft:wool'},
+  {id:'feather', n:'羽毛', ico:'feather', count:1536, uid:'minecraft:feather'},
+  {id:'bone', n:'骨头', ico:'bone', count:1536, uid:'minecraft:bone'},
+  {id:'gunpowder', n:'火药', ico:'powderGray', count:640, uid:'minecraft:gunpowder'},
+  {id:'blaze', n:'烈焰棒', ico:'rodBlaze', count:128, uid:'minecraft:blaze_rod'},
+  {id:'pearl', n:'末影珍珠', ico:'orbPearl', count:220, uid:'minecraft:ender_pearl'},
+  {id:'string', n:'线', ico:'string', count:768, uid:'minecraft:string'},
+  {id:'spider_eye', n:'蜘蛛眼', ico:'eye', count:96, uid:'minecraft:spider_eye'},
+  {id:'nether_wart', n:'地狱甕', ico:'orbWart', count:256, uid:'minecraft:nether_wart'},
+  {id:'xp_bottle', n:'附魔之瓶', ico:'potionXp', count:64, uid:'minecraft:experience_bottle'},
+  {id:'water_bucket', n:'水桶', ico:'bucketWater', count:'∞', uid:'minecraft:water_bucket'},
+  {id:'lava_bucket', n:'岩浆桶', ico:'bucketLava', count:16, uid:'minecraft:lava_bucket'},
+  {id:'ench_book', n:'附魔书', ico:'bookPurple', count:12, uid:'~ench_book', nbt:true},
+  {id:'dsword', n:'钻石剑', ico:'swordDiamond', count:1, uid:'~diamond_sword', nbt:true},
+  {id:'bow', n:'弓', ico:'bow', count:3, uid:'~bow', nbt:true},
+  {id:'potion', n:'药水', ico:'potionRed', count:24, uid:'~potion', nbt:true},
+  {id:'log', n:'橡木原木', ico:'log', count:2560, uid:'minecraft:log'},
+  {id:'sapling', n:'橡树树苗', ico:'sapling', count:64, uid:'minecraft:sapling'},
+  {id:'end_stone', n:'末地石', ico:'endstone', count:384, uid:'minecraft:end_stone'},
+  {id:'glowstone', n:'萤石', ico:'glowstone', count:768, uid:'minecraft:glowstone'},
+  {id:'slime', n:'粘液球', ico:'orbSlime', count:192, uid:'minecraft:slime_ball'},
+  {id:'clay', n:'粘土球', ico:'orbClay', count:256, uid:'minecraft:clay_ball'},
+  {id:'dirt', n:'泥土', ico:'mottleDirt', count:4096, uid:'minecraft:dirt'},
+  {id:'sand', n:'沙子', ico:'mottleSand', count:2048, uid:'minecraft:sand'},
+  {id:'gravel', n:'砂砾', ico:'mottleGravel', count:1536, uid:'minecraft:gravel'},
+  {id:'planks', n:'橡木木板', ico:'blockPlanks', count:7680, uid:'minecraft:planks'},
+  {id:'workbench', n:'工作台', ico:'blockWorkbench', count:4, uid:'minecraft:crafting_table'},
+  {id:'furnace', n:'熔炉', ico:'blockFurnace', count:32, uid:'minecraft:furnace'},
+  {id:'chest', n:'箱子', ico:'blockChest', count:64, uid:'minecraft:chest'},
+  {id:'glass', n:'玻璃', ico:'blockGlass', count:2048, uid:'minecraft:glass'},
+  {id:'iron_block', n:'铁块', ico:'blockIronBlk', count:128, uid:'minecraft:iron_block'},
+  {id:'gold_block', n:'金块', ico:'blockGoldBlk', count:36, uid:'minecraft:gold_block'},
+  {id:'diamond_block', n:'钻石块', ico:'blockDiamondBlk', count:24, uid:'minecraft:diamond_block'},
+  {id:'bricks', n:'砖块', ico:'mottleBricks', count:512, uid:'minecraft:brick_block'},
+  {id:'stonebrick', n:'石砖', ico:'blockStoneBrick', count:1280, uid:'minecraft:stonebrick'},
+  {id:'netherrack', n:'地狱岩', ico:'mottleNether', count:3072, uid:'minecraft:netherrack'},
+  {id:'soulsand', n:'灵魂沙', ico:'mottleSoul', count:640, uid:'minecraft:soul_sand'},
+  {id:'glowdust', n:'萤石粉', ico:'powderYellow', count:320, uid:'minecraft:glowstone_dust'},
+  {id:'blazepowder', n:'烈焰粉', ico:'powderOrange', count:96, uid:'minecraft:blaze_powder'},
+  {id:'sugar', n:'糖', ico:'powderWhite', count:256, uid:'minecraft:sugar'},
+  {id:'torch', n:'火把', ico:'rodBlaze', count:1024, uid:'minecraft:torch'},
+  {id:'iron_sword', n:'铁剑', ico:'swordIron', count:1, uid:'minecraft:iron_sword'},
+  {id:'goldapple', n:'金苹果', ico:'appleGold', count:16, uid:'minecraft:golden_apple'},
+  {id:'book', n:'书', ico:'bookBrown', count:48, uid:'minecraft:book'},
+  {id:'paper', n:'纸', ico:'hidePaper', count:384, uid:'minecraft:paper'},
+  {id:'rotten', n:'腐肉', ico:'hideRotten', count:768, uid:'minecraft:rotten_flesh'},
+  {id:'magma', n:'岩浆膏', ico:'orbMagma', count:64, uid:'minecraft:magma_cream'},
+  {id:'ghasttear', n:'恶魂之泪', ico:'orbTear', count:12, uid:'minecraft:ghast_tear'},
+  {id:'netherstar', n:'下界之星', ico:'orbStar', count:2, uid:'minecraft:nether_star'},
+  {id:'dragonegg', n:'龙蛋', ico:'orbDragon', count:1, uid:'minecraft:dragon_egg'},
+  {id:'emerald_block', n:'绿宝石块', ico:'blockEmeraldBlk', count:8, uid:'minecraft:emerald_block'},
+  {id:'lapis_block', n:'青金石块', ico:'blockLapisBlk', count:12, uid:'minecraft:lapis_block'},
+  {id:'redstone_block', n:'红石块', ico:'blockRedstoneBlk', count:24, uid:'minecraft:redstone_block'},
+  {id:'coal_block', n:'煤炭块', ico:'blockCoalBlk', count:18, uid:'minecraft:coal_block'},
+  {id:'quartz', n:'石英', ico:'mottleQuartz', count:192, uid:'minecraft:quartz'},
+  {id:'wool_red', n:'红色羊毛', ico:'blockWoolRed', count:256, uid:'minecraft:wool:14'},
+  {id:'wool_blue', n:'蓝色羊毛', ico:'blockWoolBlue', count:128, uid:'minecraft:wool:11'},
+  {id:'wool_yellow', n:'黄色羊毛', ico:'blockWoolYellow', count:64, uid:'minecraft:wool:4'},
+  {id:'wool_black', n:'黑色羊毛', ico:'blockWoolBlack', count:32, uid:'minecraft:wool:15'},
+  {id:'bucket', n:'桶', ico:'bucketEmpty', count:12, uid:'minecraft:bucket'},
+  {id:'compass', n:'指南针', ico:'orbCompass', count:1, uid:'minecraft:compass'},
+  {id:'clock', n:'时钟', ico:'orbClock', count:1, uid:'minecraft:clock'}
+];
+const RES = [
+  {id:'rf', k:'RF', ico:'rfBolt', count:'19.2M', unit:'RF', uid:'rf'},
+  {id:'xp', k:'经验', ico:'potionXp', count:'9,900', unit:'点', uid:'xp'},
+  {id:'water', k:'水', ico:'bucketWater', count:'12,345', unit:'mB', uid:'fluid:water'},
+  {id:'lava', k:'岩浆', ico:'bucketLava', count:'∞', unit:'mB', uid:'fluid:lava'},
+  {id:'mana', k:'魔力', ico:'manaOrb', count:'4,200', unit:'', uid:'mana'},
+  {id:'aspect', k:'源质', ico:'aspectGem', count:'88', unit:'', uid:'aspect:ignis'}
+];
+const INV_MAIN = [['swordDiamond',1],['bookPurple',1],['pickaxeIron',1],['potionRed',3],['bucketWater',1],['hideBread',12],['carrot',32],['wheat',64],['potionXp',2],
+  ['ingotIron',48],['gemCyan',4],['mottleCobble',64],['hideBeef',16],['blockWool',8],['feather',12],['bone',24],['powderGray',6],['rodBlaze',4],
+  ['seeds',64],['orbPotato',24],['apple',10],['blockStone',64],['orbClay',16],['orbPearl',2],['string',32],['orbWart',9],['gemLapis',8]].map(x=>({ico:x[0], c:x[1]}));
+const INV_HOT = [{ico:'swordDiamond'},{ico:'carrot',c:12},{ico:'hideBread',c:6},{ico:'potionRed',c:1},{ico:'bucketWater'},{ico:'potionXp',c:3},{ico:null},{ico:null},{ico:null}];
+
+const CRAFT = [
+  {name:'铁镐', note:'原版配方', ico:'pickaxeIron', out:1,
+   grid:['ingotIron','ingotIron','ingotIron',null,'rodStick',null,null,'rodStick',null],
+   mats:[['铁锭','ingotIron',3],['木棍','rodStick',2]], stock:[12480,5760]},
+  {name:'铁镐', note:'同材料替代配方', ico:'pickaxeIron', out:1,
+   grid:['ingotIron','ingotIron','ingotIron','rodStick',null,null,'rodStick',null,null],
+   mats:[['铁锭','ingotIron',3],['木棍','rodStick',2]], stock:[12480,5760]}
+];
+const DECON = [
+  {name:'铁镐', ico:'pickaxeIron', variant:'变体 1/2', outs:[{ico:'ingotIron',n:'铁锭',cnt:3},{ico:'rodStick',n:'木棍',cnt:2}]},
+  {name:'铁镐', ico:'pickaxeIron', variant:'变体 2/2', outs:[{ico:'ingotIron',n:'铁锭',cnt:2},{ico:'rodStick',n:'木棍',cnt:2}]}
+];
+const ECH = [
+  {name:'锋利', cur:4, max:5, cost:40, sel:true},
+  {name:'抢夺', cur:0, max:3, cost:40},
+  {name:'耐久', cur:3, max:3, cost:30},
+  {name:'击退', cur:2, max:2, cost:20},
+  {name:'火焰附加', cur:2, max:2, cost:26},
+  {name:'亡灵杀手', cur:0, max:5, cost:22, conflict:'锋利'},
+  {name:'节肢杀手', cur:0, max:5, cost:22, conflict:'锋利'},
+  {name:'荆棘', cur:0, max:3, cost:30},
+  {name:'效率', cur:0, max:5, cost:18},
+  {name:'时运', cur:0, max:3, cost:24},
+  {name:'精准采集', cur:0, max:1, cost:24}
+];
+const FACILITY = [
+  {id:'wheat', ico:'wheat', name:'小麦', grp:'plant', kind:'作物', S:18, cap:64, prog:73, on:true, out:'小麦×18 · 种子×18'},
+  {id:'carrot', ico:'carrot', name:'胡萝卜', grp:'plant', kind:'作物', S:8, cap:64, prog:40, on:true, out:'胡萝卜×8'},
+  {id:'oak', ico:'log', name:'橡木', grp:'plant', kind:'树', S:2, cap:8, prog:100, on:true, out:'橡木原木×12 · 树苗×2'},
+  {id:'grape', ico:'orbGrape', name:'葡萄', grp:'plant', kind:'果实', S:4, cap:64, prog:62, on:true, out:'葡萄×4'},
+  {id:'cow', ico:'mobCow', name:'牛', grp:'ranch', kind:'牧场', S:4, cap:64, prog:100, on:true, out:'生牛肉×8 · 皮革×4 · 牛奶 ∞'},
+  {id:'sheep', ico:'mobSheepW', name:'羊·白', grp:'ranch', kind:'牧场', S:2, cap:64, prog:35, on:false, out:'羊毛×2 · 生羊肉×2'},
+  {id:'zombie', ico:'mobZombie', name:'僵尸', grp:'ranch', kind:'刷怪塔', S:12, cap:64, prog:55, on:true, out:'腐肉×36 · 铁锭×1'},
+  {id:'blaze', ico:'mobBlaze', name:'烈焰人', grp:'ranch', kind:'刷怪塔', S:6, cap:64, prog:100, on:true, out:'烈焰棒×6'},
+  {id:'fish_v', ico:'rodStick', name:'钓鱼·原版竿', grp:'fish', kind:'钓鱼', S:0, cap:0, prog:100, on:true, out:'生鳕鱼×1 · 鲑鱼×1 · 河豚', rod:'minecraft:fishing_rod', biome:'—'},
+  {id:'fish_m', ico:'rodStick', name:'钓鱼·木竿', grp:'fish', kind:'钓鱼', S:0, cap:0, prog:65, on:true, out:'按群系抽点 · minPower≤4', rod:'magicmetal:fishrod_wood', biome:'magic'},
+  {id:'fishpool', ico:'orbEgg', name:'虚拟鱼池', grp:'fish', kind:'鱼池', S:0, cap:0, prog:45, on:true, out:'鱼值 730/1000 · 卵 3/5', bait:'magicmetal:fish_bait'}
+];
+const ENERGY = [
+  {id:'gen1', name:'火力发电机', ico:'blockFurnace', proto:'RF', coords:'主世界 (128,64,-35)', dir:'store', rate:'128 RF/t'},
+  {id:'geo', name:'地热发电机', ico:'blockFurnace', proto:'EU', coords:'主世界 (33,64,-90)', dir:'store', rate:'512 EU/t'},
+  {id:'elec', name:'电炉', ico:'blockFurnace', proto:'EU', coords:'主世界 (12,70,88)', dir:'take', rate:'512 EU/t'},
+  {id:'mfe', name:'MFE', ico:'blockChest', proto:'EU', coords:'主世界 (0,70,88)', dir:'take', rate:'128 EU/t'},
+  {id:'mfsu', name:'MFSU', ico:'blockChest', proto:'EU', coords:'主世界 (0,70,88)', dir:'take', rate:'2048 EU/t'},
+  {id:'charger', name:'充电台', ico:'blockIronBlk', proto:'EU', coords:'主世界 (12,70,88)', dir:'take', rate:'64 EU/t'},
+  {id:'matter', name:'物质生成器', ico:'blockDiamondBlk', proto:'EU', coords:'主世界 (15,70,88)', dir:'take', rate:'4096 EU/t'}
+];
+const ACCEL = [
+  {id:'a1', type:'block', name:'电炉', ico:'blockFurnace', coords:'主世界 (12,70,88)', radius:4, rate:4, remain:120},
+  {id:'a2', type:'block', name:'小麦田', ico:'wheat', coords:'主世界 (130,64,-35)', radius:8, rate:8, remain:-1},
+  {id:'a3', type:'block', name:'熔炉组', ico:'blockFurnace', coords:'主世界 (33,64,-90)', radius:4, rate:2, remain:300},
+  {id:'a4', type:'block', name:'刷石机', ico:'mottleCobble', coords:'主世界 (40,64,-90)', radius:4, rate:2, remain:45},
+  {id:'e1', type:'ent', name:'小牛', ico:'mobCow', coords:'主世界 实体 #1042', rate:4, remain:60},
+  {id:'e2', type:'ent', name:'鸡', ico:'mobChicken', coords:'主世界 实体 #1107', rate:2, remain:-1}
+];
+const SHAPES = ['跟随','1×1 隧道','3×3','3×3 隧道','下阶梯','上阶梯'];
+const DIG_MODES = ['普通','增强','挖空'];
+const MODES = [
+  {id:0, name:'普通', tag:'挖掘 · 右键生物捕捉'},
+  {id:1, name:'连锁挖矿', tag:'形状范围连锁'},
+  {id:2, name:'设置电力', tag:'右键机器标记'},
+  {id:3, name:'整地', tag:'清上 · 填下'},
+  {id:4, name:'加速', tag:'方块 / 生物'}
+];
+const STATIONS = [
+  {n:'工作台', sys:'vanilla', r:282, un:true},
+  {n:'熔炉', sys:'vanilla', r:1, un:true},
+  {n:'铁砧（修复）', sys:'vanilla', r:1, un:true},
+  {n:'炼金塔檝', sys:'Thaumcraft', r:48, un:true},
+  {n:'奥术合成台', sys:'Thaumcraft', r:34, un:false},
+  {n:'注魔祭坛', sys:'Thaumcraft', r:12, un:false},
+  {n:'魔力合成台', sys:'MagicMetal', r:61, un:true},
+  {n:'暗黑魔法台', sys:'MagicMetal', r:120, un:false},
+  {n:'符文祭坛', sys:'Botania', r:14, un:true},
+  {n:'精灵交易', sys:'Botania', r:22, un:false},
+  {n:'压印器', sys:'appliedenergistics2', r:18, un:true}
+];
+const SCHEM = [
+  {n:'石砖平台 9×5', mats:[['石砖','blockStoneBrick',45,45],['石台阶','blockStone',12,8]]},
+  {n:'圆石高炉 3×3×4', mats:[['圆石','mottleCobble',42,42],['熔炉','blockFurnace',4,32],['铁锭','ingotIron',8,12480]]},
+  {n:'水房 5×5×3', mats:[['玻璃','blockGlass',60,2048],['桶','bucketEmpty',4,12],['石砖','blockStoneBrick',30,45]]}
+];
+const SHOP = [
+  {id:'pearl', n:'末影珍珠', ico:'orbPearl', price:320},
+  {id:'blaze', n:'烈焰棒', ico:'rodBlaze', price:180},
+  {id:'gold', n:'金锭', ico:'ingotGold', price:64},
+  {id:'diamond', n:'钻石', ico:'gemCyan', price:420},
+  {id:'book', n:'附魔书', ico:'bookPurple', price:256},
+  {id:'xp', n:'附魔之瓶', ico:'potionXp', price:48},
+  {id:'appleGold', n:'金苹果', ico:'appleGold', price:150},
+  {id:'netherstar', n:'下界之星', ico:'orbStar', price:2400},
+  {id:'ghasttear', n:'恶魂之泪', ico:'orbTear', price:96}
+];
+
+/* ===== 工具 ===== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function fmt(n){
+  if(n === '∞') return '∞';
+  if(typeof n !== 'number') return String(n);
+  if(n >= 1e6) return (n/1e6).toFixed(1).replace(/\.0$/,'') + 'M';
+  if(n >= 1e4) return (n/1000).toFixed(1).replace(/\.0$/,'') + 'K';
+  return n.toLocaleString('en-US');
+}
+function fmtSlot(n){
+  if(n === '∞') return '∞';
+  if(typeof n !== 'number') return String(n);
+  if(n >= 1e6) return (n/1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/,'') + 'M';
+  if(n >= 1000) return (n >= 10000 ? Math.round(n/1000) : (n/1000).toFixed(1).replace(/\.0$/,'')) + 'K';
+  return String(n);
+}
+const ROMAN = ['','I','II','III','IV','V','VI','VII','VIII','IX','X'];
+const roman = n => ROMAN[n] || String(n);
+const ico = (k,cls) => `<img class="${cls||'ico16'}" src="${ICON[k]}" alt="" draggable="false">`;
+
+const state = {
+  page: ['storage','craft','ench','facility','staff','energy','accel','tools','settings'].includes(QS.page) ? QS.page : 'storage',
+  storage: { sel:'diamond', q:'', filter:'all', sort:'name', asc:true, journey:false },
+  craft: { idx:0, recursive:false, dx:0, stSel:-1 },
+  ench: { search:'', only:true, force:false, limit:true },
+  facility: { addType:'作物', addUid:'', addBiome:'' },
+  staff: { mode:0, shape:0, digmode:0, range:8, silk:false, fortune:3, rate:4, radius:4, time:120 },
+  tools: { sch:0, shopSel:'pearl' },
+  settings: { journey:false, keepNbt:false, limit:true, adaptive:true }
+};
+const ADD_TYPES = ['作物','树','花','果实','牧场','刷怪塔','钓鱼','鱼池'];
+/* ===== 页面渲染 ===== */
+const PAGES = [['storage','仓库'],['craft','制作'],['ench','附魔'],['facility','设施'],['staff','手杖'],['energy','能源'],['accel','加速'],['tools','工具'],['settings','设置']];
+const META = {
+  storage:{t:'仓库', s:''},
+  craft:{t:'制作', s:'配方系统 22 · 合成站 27 · 递归 ≤4 层'},
+  ench:{t:'附魔', s:'经验 9,900 点 · 等级上限 255'},
+  facility:{t:'设施', s:'产线 11 · 可收获 3 · 周期 10 秒'},
+  staff:{t:'手杖', s:'Shift+右键 任意处循环五态'},
+  energy:{t:'能源', s:'RF 池 · EU ×4 已合并 · 无线'},
+  accel:{t:'加速', s:'区域 4 · 单体 2 · 扫描 2048 方块/tick'},
+  tools:{t:'工具', s:'建筑投影 · NPC 商店 · AE2 桥'},
+  settings:{t:'设置', s:'选项立即生效 · cfg 项需重载'}
+};
+const HINTS = {
+  storage:'左键 选中 · 滚轮 滚动 · 背包槽 存入 · Shift+左键 快速取一组 · Esc 关闭',
+  craft:'合成：Shift 结果=批量 · ‹ › 切配方冲突 · 拆解：每次整份产出防套利 · 合成站解锁=交控制器方块',
+  ench:'单包提交：全成或全不成 · 互斥附魔需勾「互斥强制」 · 费用 = 经验点',
+  facility:'手杖普通态右键生物=捕捉 · 同注册名合并 · 缺饵/缺料行内报错 · 「收」立即结算',
+  staff:'游戏内 Shift+右键 循环五态 · 本页改动即存即用 · 单选组用 radio / 步进',
+  energy:'无能量方块：手杖「设置电力」态右键机器（×1 存 → ×2 取 → ×3 取消）· EU×4 并入 RF 账本',
+  accel:'手杖「加速」态：右键方块=区域加速 · 右键生物=单体加速 · 剩余 -1=永久',
+  tools:'投影只读 .schematic 算材料 · 商店全商品可买、同物取最低价 · 入库失败钱退回',
+  settings:'标 cfg 的项需改 carliber.cfg 后重载'
+};
+
+function pgStorage(){
+  const st = state.storage;
+  const FILTERS = [['all','全部'],['item','物品'],['res','资源'],['mob','生物'],['nbt','NBT']];
+  const SORTS = {name:'名称', count:'数量', type:'类型', tab:'创造'};
+  let list = ITEMS.filter(it => {
+    if(st.q){ const q = st.q.toLowerCase(); if(!(it.n.toLowerCase().includes(q) || it.uid.toLowerCase().includes(q))) return false; }
+    if(st.filter === 'nbt') return !!it.nbt;
+    if(st.filter === 'item') return !it.nbt;
+    return true;
+  });
+  if(st.filter === 'res' || st.filter === 'mob') list = [];
+  if(st.sort === 'count') list = [...list].sort((a,b)=>(b.count==='∞'?1e15:b.count)-(a.count==='∞'?1e15:a.count));
+  else if(st.sort === 'type') list = [...list].sort((a,b)=>a.uid.localeCompare(b.uid));
+  if(!st.asc) list.reverse();
+  const colCount = Math.max(9, Math.floor((DIM.bodyW - 12) / 18));
+  const sel = ITEMS.find(i=>i.id===st.sel) || ITEMS[0];
+  const slots = list.map(it=>`<div class="slot ${it.id===st.sel?'sel':''}" data-act="sel" data-v="${it.id}">${ico(it.ico)}<span class="c">${fmtSlot(it.count)}</span>${it.nbt?'<span class="n"></span>':''}</div>`).join('') + (list.length?'':'<div class="empty">没有匹配物品</div>');
+  const invMain = INV_MAIN.map(x=>`<div class="slot static">${ico(x.ico)}${x.c?`<span class="c">${x.c}</span>`:''}</div>`).join('');
+  const invHot = INV_HOT.map(x=>x.ico?`<div class="slot static">${ico(x.ico)}${x.c?`<span class="c">${x.c}</span>`:''}</div>`:'<div class="slot static"></div>').join('');
+  return `
+  <div class="trow">
+    <input class="inp" id="q" style="width:118px" placeholder="搜索 名称 / 拼音 / 首字母" value="${esc(st.q)}">
+    <button class="btn" data-act="sortmode">${SORTS[st.sort]}</button>
+    <button class="btn xs" data-act="sortdir">${st.asc?'▲':'▼'}</button>
+    <div class="radios">${FILTERS.map(([id,n])=>`<label class="rl" data-act="filter" data-v="${id}"><span class="rad ${st.filter===id?'on':''}"></span>${n}</label>`).join('')}</div>
+    <span style="flex:1"></span>
+    <label class="rl" data-act="journey"><span class="chk ${st.journey?'on':''}"></span>旅途</label>
+    <button class="btn" data-act="deposit">存入</button>
+  </div>
+  <div class="resbar">${RES.map(r=>`<button class="rc" data-act="res" data-v="${r.id}"><span class="slot static">${ico(r.ico)}</span><span class="rt"><b>${r.k}</b> ${r.count}${r.unit?' '+r.unit:''}</span></button>`).join('')}</div>
+  <div class="sw">
+    <div class="scroll"><div class="grid" style="grid-template-columns:repeat(${colCount},18px)">${slots}</div></div>
+    <div class="sb"><div class="knob"></div></div>
+  </div>
+  <div class="drow">
+    ${ico(sel.ico)}<span class="g">${esc(sel.n)}</span><span class="dim">${esc(sel.uid)}</span><span class="g">${fmt(sel.count)}</span>${sel.nbt?'<span class="tag">NBT</span>':''}
+    <span style="flex:1"></span>
+    <button class="btn" data-act="noop">取 1</button><button class="btn" data-act="noop">取 64</button><button class="btn" data-act="noop">全取</button>
+  </div>
+  <div class="bp">
+    <div class="grid" style="grid-template-columns:repeat(9,18px)">${invMain}</div>
+    <div class="grid" style="grid-template-columns:repeat(9,18px)">${invHot}</div>
+  </div>`;
+}
+
+function pgCraft(){
+  const c = state.craft;
+  const cr = CRAFT[c.idx % CRAFT.length];
+  const dc = DECON[c.dx % DECON.length];
+  const grid3 = cr.grid.map(k => k ? `<div class="slot static">${ico(k)}</div>` : '<div class="slot static"></div>').join('');
+  const mats = cr.mats.map((m,i)=>`<div class="ml">${ico(m[1])}<span>${m[0]}</span><span style="flex:1"></span><span class="${cr.stock[i]>=m[2]?'g':'red'}">${fmt(cr.stock[i])}/${m[2]}</span></div>`).join('');
+  const outs = dc.outs.map(o=>`<div class="ml">${ico(o.ico)}<span>${o.n}</span><span style="flex:1"></span><span class="g">×${o.cnt}</span></div>`).join('');
+  const stations = STATIONS.map((s,i)=>`<div class="srow2">
+    <span class="sname">${esc(s.n)}</span><span class="tag">${esc(s.sys)}</span><span class="dim">${s.r} 配方</span>
+    <span style="flex:1"></span>${s.un ? '<span class="g">已解锁</span>' : `<button class="btn" data-act="noop" data-v="${i}">解锁</button>`}</div>`).join('');
+  return `
+  <div class="cols" style="flex:none">
+    <div class="col" style="flex:1">
+      <div class="st">合成 <small>Shift 批量 · ${cr.note}</small></div>
+      <div class="cwrap">
+        <div class="grid3">${grid3}</div>
+        <div class="arrow"></div>
+        <div class="slot static">${ico(cr.ico)}</div>
+        <div class="cinfo">
+          <div class="trow"><span class="g">${cr.name}</span><span class="dim">配方 ${(c.idx%CRAFT.length)+1}/${CRAFT.length}</span>
+            <button class="btn xs" data-act="craft" data-v="-1">‹</button><button class="btn xs" data-act="craft" data-v="1">›</button></div>
+          ${mats}
+          <div class="brow"><label class="rl" data-act="rec"><span class="chk ${c.recursive?'on':''}"></span>递归</label><button class="btn" data-act="noop">制作</button><span class="dim">×1</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="col" style="flex:1">
+      <div class="st">拆解 <small>${dc.variant} · 每次整份产出</small></div>
+      <div class="cwrap">
+        <div class="slot static">${ico(dc.ico)}</div>
+        <div class="arrow light"></div>
+        <div class="douts">${outs}</div>
+        <div class="col" style="flex:none;gap:2px">
+          <button class="btn xs" data-act="dx" data-v="-1">‹</button><button class="btn xs" data-act="dx" data-v="1">›</button>
+        </div>
+      </div>
+      <div class="brow" style="margin-top:2px"><button class="btn" data-act="noop">拆解</button><button class="btn" data-act="noop">全部拆解</button></div>
+    </div>
+  </div>
+  <div class="row2">
+    <span class="g">便捷制作</span>
+    <input class="inp" style="width:110px" value="铁镐" placeholder="物品名 / uid / held">
+    <input class="inp num" value="1">
+    <label class="rl"><span class="chk on"></span>递归</label>
+    <button class="btn" data-act="noop">制作</button><button class="btn" data-act="noop">列出来源</button>
+    <span class="dim">crafted 铁镐 ×1 · 来源 原版工作台</span>
+  </div>
+  <div class="st">合成站 <small>已解锁 6 / ${STATIONS.length} · 未装 mod 的站自动隐藏</small></div>
+  <div class="sw"><div class="scroll">${stations}</div><div class="sb"><div class="knob"></div></div></div>`;
+}
+
+function pgEnch(){
+  const s = state.ench;
+  const list = ECH.filter(e => !s.search || e.name.includes(s.search));
+  const rows = list.map(e=>{
+    const cls = e.conflict ? 'conf' : (e.cur > 0 ? 'have' : '');
+    return `<div class="erow ${cls}">
+      <span class="ename">${e.name}</span>
+      <span class="dim">${e.cur ? roman(e.cur) : '—'} / ${roman(e.max)}</span>
+      <span style="flex:1"></span>
+      <span class="dim">${e.conflict ? '冲突 ' + e.conflict : ''}</span>
+      <button class="btn xs" data-act="noop">-</button><span class="numv">${e.cur}</span><button class="btn xs" data-act="noop">+</button>
+      <span class="xp" style="width:22px;text-align:right">${e.cost}</span>
+    </div>`;
+  }).join('');
+  return `
+  <div class="trow">
+    <span class="slot static">${ico('bookPurple')}</span><span class="g">附魔书</span><span class="dim">~ench_book</span>
+    <input class="inp" id="eq" style="width:110px" placeholder="搜索附魔" value="${esc(s.search)}">
+    <label class="rl" data-act="tog" data-k="ench.only"><span class="chk ${s.only?'on':''}"></span>仅可用</label>
+    <label class="rl" data-act="tog" data-k="ench.force"><span class="chk ${s.force?'on':''}"></span>互斥强制</label>
+    <span style="flex:1"></span><span class="xp">经验 9,900 点</span>
+  </div>
+  <div class="sw"><div class="scroll">${rows}</div><div class="sb"><div class="knob"></div></div></div>
+  <div class="trow">
+    <span class="dim">待应用 <b class="g">2</b> 项</span><span class="xp">消耗 80 点</span>
+    <span style="flex:1"></span><span class="dim">单包提交 · 全成或全不成</span>
+    <button class="btn" data-act="noop">重置</button><button class="btn" data-act="noop">应用</button>
+  </div>`;
+}
+
+function pgFacility(){
+  const f = state.facility;
+  const row = l => {
+    const ready = l.prog >= 100;
+    const mob = l.kind === '牧场' || l.kind === '刷怪塔';
+    return `<div class="frow ${l.on ? '' : 'off'}">
+      ${ico(l.ico)}
+      <span class="fn">${esc(l.name)}</span>
+      <span class="tag">${l.kind}</span>
+      ${l.cap ? `<span class="dim">S ${l.S}/${l.cap}</span>` : `<span class="dim">${l.biome || ''}</span>`}
+      <span class="bar"><i style="width:${l.prog}%"></i></span>
+      <span class="fout">${esc(l.out)}</span>
+      ${ready && l.on ? '<span class="tag y">可收获</span>' : ''}
+      <button class="btn" data-act="noop">收</button>
+      ${mob ? '<button class="btn" data-act="noop">放1</button><button class="btn" data-act="noop">全放</button>' : ''}
+      <button class="btn xs" data-act="noop">${l.on ? '停' : '开'}</button>
+      <button class="btn xs" data-act="noop">×</button>
+    </div>`;
+  };
+  const grp = g => FACILITY.filter(l=>l.grp===g).map(row).join('');
+  return `
+  <div class="trow">
+    <span class="g">新增</span>
+    <span class="stepper"><button class="btn xs" data-act="addtype" data-v="-1">‹</button><span class="sv">${f.addType}</span><button class="btn xs" data-act="addtype" data-v="1">›</button></span>
+    <input class="inp" style="flex:1;max-width:190px" placeholder="物品 uid / 实体名（如 minecraft:wheat_seeds）" value="${esc(f.addUid)}">
+    <input class="inp" style="width:70px" placeholder="群系（钓鱼用）" value="${esc(f.addBiome)}">
+    <button class="btn" data-act="noop">添加</button>
+    <span style="flex:1"></span><span class="dim">产线 ${FACILITY.length}</span>
+  </div>
+  <div class="sw"><div class="scroll">
+    <div class="st">农场 <small>作物 · 树 · 花 · 果实</small></div>${grp('plant')}
+    <div class="st">牧场与刷怪塔 <small>手杖右键捕捉 · 同种合并 · 右键羊剪毛</small></div>${grp('ranch')}
+    <div class="st">钓鱼与鱼池 <small>竿决定掉落体系 · 鱼池不需方块</small></div>${grp('fish')}
+  </div><div class="sb"><div class="knob"></div></div></div>`;
+}
+
+function pgStaff(){
+  const s = state.staff;
+  const mopt = MODES.map((m,i)=>`<div class="mopt ${s.mode===i?'on':''}" data-act="mode" data-v="${i}">
+    <span class="rad ${s.mode===i?'on':''}"></span><div><b>${m.name}</b><small>${m.tag}</small></div></div>`).join('');
+  const gesture = {
+    0: '左键 挖掘；右键 生物 = 捕捉进生物仓库。右键任意处 = 按形状/挖法连锁挖掘。',
+    1: '左键 / 右键 方块 = 按形状范围连锁矿脉。',
+    2: '右键机器 ×1 标记 → ×2 翻转 存⇄取 → ×3 取消。',
+    3: '右键任意处：脚平面以上无 NBT 全清，以下空气/水填泥土到基岩。',
+    4: '右键方块 = 区域加速（半径/倍率）；右键生物 = 单体加速。'
+  }[s.mode];
+  return `
+  <div class="cols">
+    <div class="col" style="width:162px;flex:none">
+      <div class="st">模式 <small>Shift+右键 循环</small></div>
+      ${mopt}
+      <div class="st">手势</div>
+      <div class="help">${gesture}</div>
+    </div>
+    <div class="col" style="flex:1">
+      <div class="st">挖掘参数 <small>普通 / 连锁挖矿 生效</small></div>
+      <div class="prow"><b>形状</b><div class="radios wrap">${SHAPES.map((n,i)=>`<label class="rl" data-act="shape" data-v="${i}"><span class="rad ${s.shape===i?'on':''}"></span>${n}</label>`).join('')}</div></div>
+      <div class="prow"><b>挖法</b><div class="radios">${DIG_MODES.map((n,i)=>`<label class="rl" data-act="digmode" data-v="${i}"><span class="rad ${s.digmode===i?'on':''}"></span>${n}</label>`).join('')}</div></div>
+      <div class="prow"><b>范围</b><span class="stepper"><button class="btn xs" data-act="step" data-k="range" data-d="-1">-</button><span class="numv">${s.range}</span><button class="btn xs" data-act="step" data-k="range" data-d="1">+</button></span><span class="dim">1..64 格</span></div>
+      <div class="prow"><b>其他</b><label class="rl" data-act="silk"><span class="chk ${s.silk?'on':''}"></span>精准采集</label><span class="dim">时运</span><span class="stepper"><button class="btn xs" data-act="step" data-k="fortune" data-d="-1">-</button><span class="numv">${s.fortune}</span><button class="btn xs" data-act="step" data-k="fortune" data-d="1">+</button></span><span class="dim">0..3</span></div>
+      <div class="st">加速参数 <small>加速 生效</small></div>
+      <div class="prow"><b>倍率</b><span class="stepper"><button class="btn xs" data-act="step" data-k="rate" data-d="-1">-</button><span class="numv">${s.rate}</span><button class="btn xs" data-act="step" data-k="rate" data-d="1">+</button></span><span class="dim">2..256</span></div>
+      <div class="prow"><b>半径</b><span class="stepper"><button class="btn xs" data-act="step" data-k="radius" data-d="-1">-</button><span class="numv">${s.radius}</span><button class="btn xs" data-act="step" data-k="radius" data-d="1">+</button></span><span class="dim">1..16 方块</span></div>
+      <div class="prow"><b>时长</b><span class="stepper"><button class="btn xs" data-act="step" data-k="time" data-d="-1">-</button><span class="numv">${s.time}</span><button class="btn xs" data-act="step" data-k="time" data-d="1">+</button></span><span class="dim">秒</span><div class="radios">${[[-1,'永久'],[60,'60s'],[120,'120s'],[300,'300s']].map(([v,n])=>`<label class="rl" data-act="timepreset" data-v="${v}"><span class="rad ${s.time===v?'on':''}"></span>${n}</label>`).join('')}</div></div>
+    </div>
+  </div>`;
+}
+
+function pgEnergy(){
+  const rows = ENERGY.map(it=>`<div class="erow">
+    <span class="dtag ${it.dir==='store'?'s':'t'}">${it.dir==='store'?'存':'取'}</span>
+    ${ico(it.ico)}
+    <span class="ename">${it.name}</span>
+    <span class="tag">${it.proto}</span>
+    <span class="dim">${it.coords}</span>
+    <span style="flex:1"></span>
+    <span class="g">${it.rate}</span>
+    <button class="btn xs" data-act="noop">×</button>
+  </div>`).join('');
+  const ns = ENERGY.filter(e=>e.dir==='store').length;
+  return `
+  <div class="poolrow">
+    <span class="g">能源池</span><span class="poolval">19,200,000 RF</span>
+    <span class="dim">+128 RF/t 收入 · −512 RF/t 支出 · 净 −384 RF/t</span>
+    <span style="flex:1"></span><span class="tag">无线</span>
+  </div>
+  <div class="st">标记机器 <small>${ENERGY.length} 台 · 存 ${ns} · 取 ${ENERGY.length - ns} · 拆除自动取消</small></div>
+  <div class="sw"><div class="scroll">${rows}</div><div class="sb"><div class="knob"></div></div></div>
+  <div class="trow"><span class="dim">EU 按 1 EU = 4 RF 并入同一 RF 账本 · 手杖「设置电力」态右键机器：×1 存 → ×2 取 → ×3 取消</span></div>`;
+}
+
+function pgAccel(){
+  const rows = ACCEL.map((a,i)=>`<div class="erow">
+    ${ico(a.ico)}
+    <span class="ename" style="width:56px">${a.name}</span>
+    <span class="tag">${a.type==='block'?'区域':'单体'}</span>
+    <span class="dim">${a.coords}</span>
+    ${a.type==='block' ? `<span class="dim">r</span><span class="stepper"><button class="btn xs" data-act="astep" data-i="${i}" data-k="radius" data-d="-1">-</button><span class="numv">${a.radius}</span><button class="btn xs" data-act="astep" data-i="${i}" data-k="radius" data-d="1">+</button></span>` : ''}
+    <span class="stepper"><button class="btn xs" data-act="astep" data-i="${i}" data-k="rate" data-d="-1">-</button><span class="numv">×${a.rate}</span><button class="btn xs" data-act="astep" data-i="${i}" data-k="rate" data-d="1">+</button></span>
+    <span class="g">${a.remain < 0 ? '永久' : a.remain + 's'}</span>
+    <span style="flex:1"></span>
+    <button class="btn xs" data-act="noop">×</button>
+  </div>`).join('');
+  return `
+  <div class="st">标记 <small>区域 ${ACCEL.filter(a=>a.type==='block').length} · 单体 ${ACCEL.filter(a=>a.type==='ent').length} · 扫描预算 2048 方块/tick</small></div>
+  <div class="sw"><div class="scroll">${rows}</div><div class="sb"><div class="knob"></div></div></div>
+  <div class="trow"><span class="dim">手杖「加速」态：右键方块=区域 · 右键生物=单体 · 黑名单 accel.deny 0 条</span></div>`;
+}
+function pgTools(){
+  const t = state.tools;
+  const sc = SCHEM[t.sch];
+  const mats = sc.mats.map(m=>`<div class="ml">${ico(m[1])}<span>${m[0]}</span><span style="flex:1"></span><span class="${m[3]>=m[2]?'g':'red'}">${fmt(m[3])}/${m[2]}</span></div>`).join('');
+  const shop = SHOP.map(s=>`<div class="erow ${t.shopSel===s.id?'sel':''}" data-act="shopsel" data-v="${s.id}">
+    ${ico(s.ico)}<span class="ename">${s.n}</span><span style="flex:1"></span><span class="g">${s.price} 金</span></div>`).join('');
+  return `
+  <div class="cols">
+    <div class="col" style="width:184px;flex:none">
+      <div class="st">建筑投影 <small>${t.sch+1}/${SCHEM.length}</small></div>
+      <div class="trow"><button class="btn xs" data-act="sch" data-v="-1">‹</button><span class="sv" style="min-width:84px">${sc.n}</span><button class="btn xs" data-act="sch" data-v="1">›</button></div>
+      ${mats}
+      <div class="brow"><button class="btn" data-act="noop">补齐（递归）</button></div>
+      <div class="dim">存量 = 仓库 + 背包 · 缺口递归合成后发背包</div>
+    </div>
+    <div class="col" style="flex:1">
+      <div class="st">NPC 商店 <small>同物取最低价 · 金钱 12,480</small></div>
+      <div class="trow"><input class="inp" style="flex:1" placeholder="搜索商品"><input class="inp num" value="1"><button class="btn" data-act="noop">购买</button></div>
+      <div class="sw"><div class="scroll">${shop}</div><div class="sb"><div class="knob"></div></div></div>
+    </div>
+  </div>
+  <div class="trow">
+    <span class="g">AE2 存储桥</span><span class="tag">carliber:ae_cell</span>
+    <span class="xp">● 在线</span><span class="dim">注入 0 · 抽出 0</span>
+    <span style="flex:1"></span>
+    <button class="btn" data-act="noop">注入全部</button><button class="btn" data-act="noop">抽出 1 组</button>
+  </div>`;
+}
+
+function pgSettings(){
+  const s = state.settings;
+  const sw = (k,label,desc)=>`<div class="srowx"><span>${label} <span class="dim">${desc||''}</span></span><span class="chk ${s[k]?'on':''}" data-act="set" data-k="${k}"></span></div>`;
+  return `
+  <div class="cols">
+    <div class="col" style="flex:1">
+      <div class="st">规则 <small>立即生效</small></div>
+      ${sw('journey','旅途模式','取出不扣库存')}
+      ${sw('keepNbt','NBT 也免扣','默认带 NBT 照常扣')}
+      ${sw('limit','附魔上限 255','关=原版上限')}
+      ${sw('adaptive','附魔适配筛选','只列可用附魔')}
+      <div class="kv"><span>结算周期</span><span class="g">10 秒 (200t)</span></div>
+      <div class="kv"><span>鱼卵 → 鱼</span><span class="g">5</span></div>
+      <div class="kv"><span>快照上限 / 只</span><span class="g">65,536 B</span></div>
+    </div>
+    <div class="col" style="flex:1">
+      <div class="st">状态 <small>0.3.0</small></div>
+      <div class="kv"><span>终端快捷键</span><span class="g">O</span></div>
+      <div class="kv"><span>手杖切换</span><span class="g">Shift+右键</span></div>
+      <div class="kv"><span>已加载联动</span><span class="g">MMM · TE · IC2 · AE2</span></div>
+      <div class="kv"><span>未加载（自动隐藏）</span><span class="dim">Botania · TC · Avaritia</span></div>
+      <div class="kv"><span>AE2 存储桥</span><span class="xp">● 在线</span></div>
+    </div>
+  </div>`;
+}
+
+const RENDERERS = { storage:pgStorage, craft:pgCraft, ench:pgEnch, facility:pgFacility, staff:pgStaff,
+  energy:pgEnergy, accel:pgAccel, tools:pgTools, settings:pgSettings };
+
+/* ===== 渲染 + 事件 ===== */
+function wireScroll(){
+  document.querySelectorAll('#gui .sw').forEach(sw=>{
+    const sc = sw.querySelector('.scroll');
+    const sb = sw.querySelector('.sb');
+    const kn = sb && sb.querySelector('.knob');
+    if(!sc || !sb || !kn) return;
+    const upd = ()=>{
+      const barH = sb.clientHeight - 2;
+      const max = sc.scrollHeight - sc.clientHeight;
+      const kh = Math.min(24, Math.max(8, barH));
+      kn.style.height = kh + 'px';
+      kn.style.top = (1 + Math.round(Math.max(0, barH - kh) * (max > 0 ? sc.scrollTop / max : 0))) + 'px';
+    };
+    upd();
+    sc.addEventListener('scroll', upd);
+  });
+}
+function render(){
+  const g = $('#gui');
+  const keep = [];
+  document.querySelectorAll('#gui .sw .scroll').forEach(el=>keep.push(el.scrollTop));
+  g.style.width = CW + 'px'; g.style.height = CH + 'px';
+  g.style.transform = 'scale(' + QS.z + ')';
+  g.style.transformOrigin = '0 0';
+  $('#scr').style.width = (CW * QS.z) + 'px';
+  $('#scr').style.height = (CH * QS.z) + 'px';
+  const m = META[state.page];
+  g.innerHTML = `
+    <div class="tabs">${PAGES.map(([id,n])=>`<button class="tab ${id===state.page?'on':''}" data-nav="${id}">${n}</button>`).join('')}</div>
+    <div class="panel" style="left:${DIM.panelX}px;top:${DIM.panelY}px;width:${DIM.panelW}px;height:${DIM.panelH}px">
+      <div class="ph"><span class="t">${m.t}</span><span class="s">${m.s}</span></div>
+      <div class="pbody">${RENDERERS[state.page]()}</div>
+      <div class="hint">${HINTS[state.page]}</div>
+    </div>`;
+  document.querySelectorAll('#gui .sw .scroll').forEach((el,i)=>{ if(keep[i]) el.scrollTop = keep[i]; });
+  wireScroll();
+}
+function syncUrl(){
+  const p = new URLSearchParams(location.search);
+  p.set('page', state.page);
+  history.replaceState(null, '', location.pathname + '?' + p.toString());
+}
+function act(a){
+  const d = a.dataset, v = d.v, id = d.act, S = state;
+  switch(id){
+    case 'sel': S.storage.sel = v; break;
+    case 'sortmode': { const o = ['name','count','type','tab']; S.storage.sort = o[(o.indexOf(S.storage.sort)+1) % o.length]; break; }
+    case 'sortdir': S.storage.asc = !S.storage.asc; break;
+    case 'filter': S.storage.filter = v; break;
+    case 'journey': S.storage.journey = !S.storage.journey; break;
+    case 'craft': S.craft.idx = (S.craft.idx + (+v) + CRAFT.length) % CRAFT.length; break;
+    case 'rec': S.craft.recursive = !S.craft.recursive; break;
+    case 'dx': S.craft.dx = (S.craft.dx + (+v) + DECON.length) % DECON.length; break;
+    case 'tog': { const p = d.k.split('.'); if(p[0]==='ench') S.ench[p[1]] = !S.ench[p[1]]; break; }
+    case 'mode': S.staff.mode = +v; break;
+    case 'shape': S.staff.shape = +v; break;
+    case 'digmode': S.staff.digmode = +v; break;
+    case 'silk': S.staff.silk = !S.staff.silk; break;
+    case 'timepreset': S.staff.time = +v; break;
+    case 'step': { const lim = {range:[1,64], fortune:[0,3], rate:[2,256], radius:[1,16], time:[-1,3600]}[d.k]; S.staff[d.k] = Math.max(lim[0], Math.min(lim[1], S.staff[d.k] + Number(d.d))); break; }
+    case 'astep': { const it = ACCEL[+d.i]; const lim = d.k === 'radius' ? [1,16] : [2,256]; it[d.k] = Math.max(lim[0], Math.min(lim[1], it[d.k] + Number(d.d))); break; }
+    case 'addtype': { const i = ADD_TYPES.indexOf(S.facility.addType); S.facility.addType = ADD_TYPES[(i + (+v) + ADD_TYPES.length) % ADD_TYPES.length]; break; }
+    case 'sch': S.tools.sch = (S.tools.sch + (+v) + SCHEM.length) % SCHEM.length; break;
+    case 'shopsel': S.tools.shopSel = v; break;
+    case 'set': S.settings[d.k] = !S.settings[d.k]; break;
+    default: return;
+  }
+  render();
+}
+document.addEventListener('click', e=>{
+  const nav = e.target.closest('[data-nav]');
+  if(nav){ state.page = nav.dataset.nav; syncUrl(); render(); return; }
+  const a = e.target.closest('[data-act]');
+  if(a) act(a);
+});
+document.addEventListener('input', e=>{
+  const t = e.target;
+  if(t.id === 'q'){ state.storage.q = t.value; render(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  else if(t.id === 'eq'){ state.ench.search = t.value; render(); const q = $('#eq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+});
+
+/* ===== 预览控制条（浏览器调参用，不属游戏 GUI） ===== */
+function buildBar(){
+  const bar = $('#bar');
+  const resList = [['1920x1080','1920×1080'],['2560x1440','2560×1440'],['854x480','854×480'],['960x540','960×540']];
+  let h = '<span style="font-size:11px;color:#888">窗口</span>';
+  h += resList.map(([v,l])=>`<button class="pbtn ${QS.rw+'x'+QS.rh===v?'on':''}" data-p="res" data-v="${v}">${l}</button>`).join('');
+  h += '<span style="font-size:11px;color:#888;margin-left:6px">缩放</span>';
+  h += [[0,'自动'],[1,'1'],[2,'2'],[3,'3']].map(([v,l])=>`<button class="pbtn ${QS.gs===v?'on':''}" data-p="gs" data-v="${v}">${l}</button>`).join('');
+  h += '<span style="font-size:11px;color:#888;margin-left:6px">Unicode</span>';
+  h += [[1,'开'],[0,'关']].map(([v,l])=>`<button class="pbtn ${QS.uni===v?'on':''}" data-p="uni" data-v="${v}">${l}</button>`).join('');
+  h += '<span style="font-size:11px;color:#888;margin-left:6px">预览倍率</span>';
+  h += [1,2,3,4].map(v=>`<button class="pbtn ${QS.z===v?'on':''}" data-p="z" data-v="${v}">×${v}</button>`).join('');
+  h += `<span style="font-size:11px;color:#999;margin-left:8px">factor ${FACTOR} · 画布 ${CW}×${CH}</span>`;
+  bar.innerHTML = h;
+  bar.querySelectorAll('[data-p]').forEach(b=>b.onclick = ()=>{
+    const p = new URLSearchParams(location.search);
+    p.set(b.dataset.p, b.dataset.v); p.set('page', state.page);
+    location.search = p.toString();
+  });
+  $('#cap').textContent = `窗口 ${QS.rw}×${QS.rh} · GUI 缩放 ${QS.gs===0?'自动':QS.gs} · Unicode ${QS.uni?'开':'关'} → factor ${FACTOR} → 画布 ${CW}×${CH} GUI px · 预览 ×${QS.z}`;
+}
+
+$('#notes').innerHTML = `
+<h2>设计说明 · carliber 终端 v3（全新设计）</h2>
+<p><b>信息架构</b>：9 页签 = 仓库 / 制作 / 附魔 / 设施 / 手杖 / 能源 / 加速 / 工具 / 设置。页签属于每页头部（游戏内每个 guiId 自绘页签条，点页签发切页请求）。不共享工具栏、不做模式切换动态显隐。</p>
+<p><b>画布</b>：ScaledResolution 逐行算法（1920×1080 → factor 4 → 480×270）。逻辑画布 1px = 1 GUI px，外层仅预览缩放。面板 x4 y18 w=CW-8 h=CH-22；内容区 = (CW-18) × (CH-42)；槽 18 / 图标 16 / 字 8px / 按钮 14 高 / 滚动条宽 8、knob 4×24。</p>
+<p><b>原版风约束</b>：无圆角 / 粗体 / 虚线 / 字距；层级用「节标题 + 1px 下划线」不用卡片盒；列表行 1px 下划线分隔；单选组用 radio / 步进；自绘滚动条；配色 #c6c6c6 面板 / #8b8b8b 槽 / #404040·#303030 字，语义色仅红 / 黄 / 经验绿。</p>
+<p><b>与旧设计差别</b>：去掉左栏 rail + 共享 topbar + 分页 tab 与卡片盒。仓库页 = 搜索·排序·过滤单选 / 资源条 / 全宽网格 / 选中详情行 / 背包；制作页 = 合成与拆解左右两列 + 便捷制作行 + 合成站列表；设施页把农场·牧场与刷怪塔·钓鱼与鱼池三组固定平铺并带新增行；工具页收纳投影 / 商店 / AE2；设置页只留规则开关 + 状态。</p>
+<p><b>落码要补的协议</b>：客户端点页签 → 切 guiId 请求包（现 PacketOpenTerminal 是 S→C）；设施「添加」行需 C→S 一包（复用 facility 命令逻辑）；行内步进/开关复用现有 PacketStaffCfg / PacketEnergyAction / PacketAccelAction / PacketStorageAction。</p>
+<p><b>待定</b>：① 中文实际字宽需游戏内 getStringWidth 实测（原型用 8px monospace）；② 仓库过滤单选组替代旧的「类型×NBT」两组按钮，是否接受；③ 便捷制作 / 合成站是否留在制作页；④ mana↔RF 合并方向未拍板，能源页暂只显示 RF 池。</p>`;
+
+buildBar();
+render();
+</script>
+</body>
+</html>
